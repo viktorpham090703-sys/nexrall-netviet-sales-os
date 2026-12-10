@@ -35,7 +35,7 @@ Enterprise Sales Operations System consist of many related activities, including
 - Focusing on AI-driven processes as well as application architecture in the cloud.
 
 
-##2. System Modules & Functionalities
+## 2. System Modules & Functionalities
 
 The application consists of 6 integrated modules as follows:
 | **Module**  | **Functionality**                                           |
@@ -272,8 +272,6 @@ Important Limitations are:
 - App Shell (offline) caching but still needs a server for the data.
 - Tender Scanning and PBX Syncing are mocks.
 - Can take browser level screen shots but can’t stop OS level screen shots.
-
-See [SECURITY_HARDENING.md](SECURITY_HARDENING.md) for more info.
 
 
 ## 8. Local Development
