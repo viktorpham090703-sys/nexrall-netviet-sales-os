@@ -599,24 +599,52 @@ async function ensureRoleExpansionDemoAccounts(env) {
 /** Production, lần chạy đầu (nv_users rỗng): khởi tạo ĐÚNG 1 tài khoản admin từ secret, không sinh
  * thêm bất kỳ dữ liệu nghiệp vụ giả nào. Thiếu secret thì KHÔNG tạo gì cả — an toàn hơn là đoán bừa. */
 async function bootstrapProductionAdmin(env) {
-  const c = Number(await env.DB.prepare('SELECT COUNT(*) n FROM nv_users').first('n')) || 0;
-  if (c > 0) return;
-  const email = env?.BOOTSTRAP_ADMIN_EMAIL;
-  const password = env?.BOOTSTRAP_ADMIN_PASSWORD;
-  if (!email || !password) {
+  const email = String(env?.BOOTSTRAP_ADMIN_EMAIL || '').trim();
+  const password = String(env?.BOOTSTRAP_ADMIN_PASSWORD || '');
+
+  if (!email || password.length < 12) {
     console.error(
-      '[bootstrap] Chưa có tài khoản admin nào trong CSDL và thiếu secret BOOTSTRAP_ADMIN_EMAIL / ' +
-      'BOOTSTRAP_ADMIN_PASSWORD nên KHÔNG tự tạo tài khoản. Hãy đặt 2 secret này (Secrets của app) ' +
-      'rồi khởi động lại để hệ thống tự khởi tạo tài khoản quản trị đầu tiên.'
+      '[bootstrap] Cần BOOTSTRAP_ADMIN_EMAIL và BOOTSTRAP_ADMIN_PASSWORD ' +
+      '(mật khẩu tối thiểu 12 ký tự).'
     );
     return;
   }
+
+  const existing = await env.DB.prepare(
+    'SELECT id, role FROM nv_users WHERE LOWER(TRIM(email)) = LOWER(TRIM(?)) LIMIT 1'
+  ).bind(email).first();
+
+  if (existing) {
+    if (existing.role !== 'admin') {
+      throw new Error(
+        '[bootstrap] Email bootstrap đã thuộc tài khoản không có role admin. ' +
+        'Hãy chọn email quản trị khác.'
+      );
+    }
+    return;
+  }
+
   const t = now();
   const hash = await hashPassword(password);
+
   await env.DB.prepare(
-    'INSERT INTO nv_users (id,name,email,role,title,phone,active,created_at,password_hash,is_demo,must_change_password) VALUES (?,?,?,?,?,?,1,?,?,0,1)')
-    .bind(uid('u'), 'Quản trị viên', String(email).trim(), 'admin', 'Quản trị hệ thống', null, t, hash).run();
-  console.log('[bootstrap] Đã khởi tạo tài khoản admin đầu tiên: ' + email + ' (buộc đổi mật khẩu ở lần đăng nhập đầu).');
+    `INSERT INTO nv_users
+      (id,name,email,role,title,phone,active,created_at,password_hash,is_demo,must_change_password)
+     VALUES (?,?,?,?,?,?,1,?,?,0,1)`
+  ).bind(
+    uid('u'),
+    'Quản trị viên',
+    email,
+    'admin',
+    'Quản trị hệ thống',
+    null,
+    t,
+    hash
+  ).run();
+
+  console.log(
+    '[bootstrap] Đã khởi tạo tài khoản quản trị; bắt buộc đổi mật khẩu khi đăng nhập.'
+  );
 }
 
 const pick = (arr, i) => arr[i % arr.length];
