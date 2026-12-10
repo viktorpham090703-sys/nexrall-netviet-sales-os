@@ -548,17 +548,29 @@ export async function miscRoutes(ctx) {
 
   if ((p = match(ctx, 'POST', '/api/setup-token/:token'))) {
     const tokenHash = await hashSetupToken(p.token);
-    const row = await env.DB.prepare(
-      'SELECT user_id, purpose, expires_at, used_at FROM nv_password_setup_tokens WHERE token_hash=?').bind(tokenHash).first();
-    if (!row || row.used_at || Number(row.expires_at) < now()) return setupTokenErr();
     const b = await readBody(ctx.request);
     const password = vStrongPassword(b.password, 'Mật khẩu');
     const passwordHash = await hashPassword(password);
     const t = now();
-    await env.DB.prepare('UPDATE nv_users SET password_hash=? WHERE id=?').bind(passwordHash, row.user_id).run();
-    await env.DB.prepare('UPDATE nv_password_setup_tokens SET used_at=? WHERE token_hash=?').bind(t, tokenHash).run();
-    // Huỷ mọi phiên hiện có của user — chặn chiếm quyền tài khoản nếu link bị lộ trước khi được dùng.
-    await env.DB.prepare('DELETE FROM nv_sessions WHERE user_id=?').bind(row.user_id).run();
+
+    // Claim the one-time token atomically. Concurrent submissions cannot both consume it.
+    const row = await env.DB.prepare(
+      'UPDATE nv_password_setup_tokens SET used_at=? WHERE token_hash=? AND used_at IS NULL AND expires_at>=? RETURNING user_id,purpose'
+    ).bind(t, tokenHash, t).first();
+    if (!row) return setupTokenErr();
+
+    try {
+      await env.DB.batch([
+        env.DB.prepare('UPDATE nv_users SET password_hash=?,must_change_password=0 WHERE id=?').bind(passwordHash, row.user_id),
+        env.DB.prepare('DELETE FROM nv_sessions WHERE user_id=?').bind(row.user_id),
+        env.DB.prepare('DELETE FROM nv_password_setup_tokens WHERE user_id=? AND used_at IS NULL').bind(row.user_id),
+      ]);
+    } catch (error) {
+      // If the account update fails, make the still-valid token retryable instead of stranding the user.
+      await env.DB.prepare('UPDATE nv_password_setup_tokens SET used_at=NULL WHERE token_hash=? AND used_at=?')
+        .bind(tokenHash, t).run();
+      throw error;
+    }
     await audit(env, row.user_id, 'password_set_via_link', 'user', row.user_id, { purpose: row.purpose });
     return json({ ok: true });
   }

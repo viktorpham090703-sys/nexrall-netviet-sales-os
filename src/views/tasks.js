@@ -3,7 +3,7 @@ import { state, isLead, assigneeField, salesTeamUsers } from '../state.js';
 import { esc, mount, chip, empty, fmtDT, toast, modal, stat } from '../ui.js';
 import { TASK_STATUS } from '../const.js';
 import { icon } from '../icons.js';
-import { t as tr } from '../i18n.js';
+import { t as tr, tf } from '../i18n.js';
 
 /* Công việc: giao việc, nhận việc, hoàn thành, hạn nhận việc (SLA) và thông báo hai chiều — cùng
  * phân loại MỨC ĐỘ (Gấp · Quan trọng · Bình thường · Quá hạn · Tạm dừng · Kế hoạch) và LOẠI VIỆC
@@ -151,11 +151,11 @@ async function detail(t, after) {
     const list = [...e.target.files];
     let ok = 0;
     for (const f of list) {
-      if (f.size > 8 * 1024 * 1024) { toast(`"${f.name}" vượt quá 8MB`, 'err'); continue; }
+      if (f.size > 8 * 1024 * 1024) { toast(tf(() => `"${f.name}" vượt quá 8MB`, () => `"${f.name}" is larger than 8MB`), 'err'); continue; }
       try { await post(`/tasks/${t.id}/files`, { filename: f.name, mime: mimeOf(f), dataBase64: await fileToBase64(f) }); ok++; }
       catch (err) { toast(`${f.name}: ${err.message}`, 'err'); }
     }
-    if (ok) { toast(tr('Đã đính kèm') + ' ' + ok + ' ' + tr('tài liệu'), 'ok'); reopen(); }
+    if (ok) { toast(tf(() => `Đã đính kèm ${ok} tài liệu`, () => `Attached ${ok} file${ok === 1 ? '' : 's'}`), 'ok'); reopen(); }
   };
   q('[data-addlink]').onclick = async () => {
     const v = (q('#tk-link-in').value || '').trim();

@@ -2,7 +2,7 @@ import { get, post, patch, del } from '../api.js';
 import { isLead, isAdmin } from '../state.js';
 import { esc, money, vnd, mount, chip, stat, modal, toast, bindTabs, confirmDialog, fmtDate } from '../ui.js';
 import { icon } from '../icons.js';
-import { t as tr, tf } from '../i18n.js';
+import { t as tr, tf, isEn } from '../i18n.js';
 
 /**
  * Sales Kit — thư viện tra cứu của phòng kinh doanh: bảng gói dịch vụ và cơ chế hoa hồng Partner.
@@ -66,7 +66,7 @@ export async function render(el) {
       confirmDialog('Xoá hẳn sản phẩm / dịch vụ',
         `"${pr.name}" sẽ bị xoá khỏi danh mục và không khôi phục được. Chỉ nên xoá gói tạo nhầm; gói đã từng bán thì dùng "Ngừng bán".`,
         async () => {
-          try { await del('/products/' + pr.id + '?hard=1'); toast('Đã xoá ' + pr.name, 'ok'); render(el); }
+          try { await del('/products/' + pr.id + '?hard=1'); toast(tf(() => 'Đã xoá ' + pr.name, () => 'Deleted ' + pr.name), 'ok'); render(el); }
           catch (e) { toast(e.message, 'err'); return false; }
         });
     });
@@ -76,7 +76,7 @@ export async function render(el) {
       fields: [{ name: 'name', label: 'Tên sản phẩm, dịch vụ', required: true, placeholder: 'VD: Tổ chức sự kiện' }],
       submitText: 'Thêm sản phẩm, dịch vụ',
       onSubmit: async (v) => {
-        try { await post('/product-lines', { name: v.name.trim() }); toast('Đã thêm sản phẩm, dịch vụ: ' + v.name.trim(), 'ok'); render(el); }
+        try { await post('/product-lines', { name: v.name.trim() }); toast(tf(() => 'Đã thêm sản phẩm, dịch vụ: ' + v.name.trim(), () => 'Added product/service: ' + v.name.trim()), 'ok'); render(el); }
         catch (e) { toast(e.message, 'err'); return false; }
       },
     }));
@@ -93,16 +93,17 @@ export async function render(el) {
       const ln = d.lines.find(x => x.name === b.dataset.delline);
       const others = d.lines.filter(x => x.name !== ln.name);
       if (!ln.total) return confirmDialog('Xoá sản phẩm, dịch vụ', `Xoá "${ln.name}"? Bên trong không còn gói dịch vụ nào.`, async () => {
-        try { await del('/product-lines?name=' + encodeURIComponent(ln.name)); toast('Đã xoá ' + ln.name, 'ok'); render(el); }
+        try { await del('/product-lines?name=' + encodeURIComponent(ln.name)); toast(tf(() => 'Đã xoá ' + ln.name, () => 'Deleted ' + ln.name), 'ok'); render(el); }
         catch (e) { toast(e.message, 'err'); return false; }
       });
       modal({
         title: 'Xoá sản phẩm, dịch vụ: ' + ln.name,
-        html: `<div class="note mb">"${esc(ln.name)}" còn <b>${ln.total} gói dịch vụ</b>. Chọn nơi chuyển các gói sang trước khi xoá — báo giá cũ không bị ảnh hưởng.</div>`,
+        html: `<div class="note mb">${tf(() => `"${esc(ln.name)}" còn <b>${ln.total} gói dịch vụ</b>. Chọn nơi chuyển các gói sang trước khi xoá — báo giá cũ không bị ảnh hưởng.`,
+          () => `"${esc(ln.name)}" still has <b>${ln.total} service package(s)</b>. Choose where to move them before deleting - existing quotes are not affected.`)}</div>`,
         fields: [{ name: 'moveTo', label: 'Chuyển các gói dịch vụ sang', type: 'select', options: others.map(x => ({ v: x.name, n: x.name })) }],
         submitText: 'Chuyển gói & xoá',
         onSubmit: async (v) => {
-          try { await del('/product-lines?name=' + encodeURIComponent(ln.name) + '&moveTo=' + encodeURIComponent(v.moveTo)); toast(`Đã chuyển ${ln.total} gói sang ${v.moveTo} và xoá ${ln.name}`, 'ok'); render(el); }
+          try { await del('/product-lines?name=' + encodeURIComponent(ln.name) + '&moveTo=' + encodeURIComponent(v.moveTo)); toast(tf(() => `Đã chuyển ${ln.total} gói sang ${v.moveTo} và xoá ${ln.name}`, () => `Moved ${ln.total} package(s) to ${v.moveTo} and deleted ${ln.name}`), 'ok'); render(el); }
           catch (e) { toast(e.message, 'err'); return false; }
         },
       });
@@ -243,7 +244,7 @@ function proposeModal(d) {
     ],
     submitText: 'Gửi đề xuất',
     onSubmit: async (v) => {
-      try { const r = await post('/products/propose', v); toast(`Đã gửi đề xuất tới ${r.sent} người trong Ban Giám đốc`, 'ok'); }
+      try { const r = await post('/products/propose', v); toast(tf(() => `Đã gửi đề xuất tới ${r.sent} người trong Ban Giám đốc`, () => `Proposal sent to ${r.sent} Board member${r.sent === 1 ? '' : 's'}`), 'ok'); }
       catch (e) { toast(e.message, 'err'); return false; }
     },
   });
@@ -252,8 +253,11 @@ function proposeModal(d) {
 const HIST_ACTION = { create: 'Thêm', update: 'Sửa', deactivate: 'Ngừng bán', delete: 'Xoá', rename: 'Đổi tên', propose: 'Đề xuất' };
 function histText(a) {
   let m = {}; try { m = JSON.parse(a.meta || '{}'); } catch (e) { /* bỏ qua */ }
-  const FIELD = { name: 'tên', line: 'sản phẩm/dịch vụ', unit: 'đơn vị', price: 'giá', commission_rate: 'hoa hồng', max_discount: 'chiết khấu tối đa', description: 'mô tả', active: 'trạng thái' };
-  if (a.entity === 'product_line') return a.action === 'rename' ? `Sản phẩm/dịch vụ "${m.from}" → "${m.to}"` : `Sản phẩm/dịch vụ "${m.name || a.entity_id}"${m.moved ? ` (chuyển ${m.moved} gói sang ${m.moveTo})` : ''}`;
+  const FIELD = isEn()
+    ? { name: 'name', line: 'product/service', unit: 'unit', price: 'price', commission_rate: 'commission', max_discount: 'max discount', description: 'description', active: 'status' }
+    : { name: 'tên', line: 'sản phẩm/dịch vụ', unit: 'đơn vị', price: 'giá', commission_rate: 'hoa hồng', max_discount: 'chiết khấu tối đa', description: 'mô tả', active: 'trạng thái' };
+  const PS = tf(() => 'Sản phẩm/dịch vụ', () => 'Product/service');
+  if (a.entity === 'product_line') return a.action === 'rename' ? `${PS} "${m.from}" → "${m.to}"` : `${PS} "${m.name || a.entity_id}"${m.moved ? tf(() => ` (chuyển ${m.moved} gói sang ${m.moveTo})`, () => ` (moved ${m.moved} package(s) to ${m.moveTo})`) : ''}`;
   if (a.action === 'update') return `— ${(m.fields || []).map(f => FIELD[f] || f).join(', ')}`;
   return `"${m.name || ''}"${m.price ? ' · ' + money(m.price) : ''}`;
 }
@@ -269,7 +273,7 @@ function manageTab(d) {
       <td class="sm">${esc(p.line || 'Chưa phân dòng')}</td>
       <td class="b nowrap">${money(p.price)}<div class="xs mut">/${esc(p.unit || 'gói')}</div></td>
       <td class="nowrap">${p.commission_rate}%</td><td class="nowrap">${p.max_discount}%</td>
-      <td class="nowrap">${used ? `${used} báo giá` : '<span class="mut">Chưa dùng</span>'}</td>
+      <td class="nowrap">${used ? tf(() => `${used} báo giá`, () => `${used} quote${used === 1 ? '' : 's'}`) : `<span class="mut">${tr('Chưa dùng')}</span>`}</td>
       <td>${p.active ? chip('Đang bán', 'green') : chip('Ngừng bán', 'grey')}</td>
       <td><div class="mg-acts">
         <button class="btn sm" data-editproduct="${esc(p.id)}">${icon('pencil', 13)} Sửa</button>
@@ -282,8 +286,8 @@ function manageTab(d) {
   const hist = `<div class="card mt">
       <div class="row"><b>${icon('history', 16)} Lịch sử thay đổi</b></div>
       <div class="mt">${d.history.length ? d.history.map(a => `<div class="mg-h">
-          <span class="chip ${a.action === 'delete' || a.action === 'deactivate' ? 'grey' : a.action === 'create' ? 'green' : 'blue'}">${HIST_ACTION[a.action] || a.action}</span>
-          <span class="grow sm">${esc(a.entity === 'product' && a.action === 'update' ? `Gói "${pName[a.entity_id] || 'đã xoá'}" ${histText(a)}` : (a.entity === 'product' ? 'Gói ' : '') + histText(a))}
+          <span class="chip ${a.action === 'delete' || a.action === 'deactivate' ? 'grey' : a.action === 'create' ? 'green' : 'blue'}">${esc(tr(HIST_ACTION[a.action] || a.action))}</span>
+          <span class="grow sm">${esc(a.entity === 'product' && a.action === 'update' ? `${tf(() => 'Gói', () => 'Package')} "${pName[a.entity_id] || tr('đã xoá')}" ${histText(a)}` : (a.entity === 'product' ? tf(() => 'Gói ', () => 'Package ') : '') + histText(a))}
             <span class="xs mut"><br>${esc(a.user_name || 'Hệ thống')} · ${fmtDate(a.created_at)}</span></span></div>`).join('')
         : '<div class="sm mut">Chưa có thay đổi nào. Mọi thao tác thêm, sửa, ngừng bán, xoá đều được ghi lại ở đây.</div>'}</div>
     </div>`;
@@ -299,15 +303,16 @@ function manageTab(d) {
         <button class="btn primary sm" data-addline>+ Thêm sản phẩm, dịch vụ mới</button></div>
       <div class="card">${d.lines.map(l => `<div class="item mg-line">
         <div class="dot-i">${icon(lineIcon(l.name))}</div>
-        <div class="grow"><div class="t">${esc(l.name)}</div><div class="d">${l.active} gói đang bán${l.total - l.active ? ` · ${l.total - l.active} ngừng bán` : ''}</div></div>
+        <div class="grow"><div class="t">${esc(l.name)}</div><div class="d">${tf(() => `${l.active} gói đang bán`, () => `${l.active} on sale`)}${l.total - l.active ? ' · ' + tf(() => `${l.total - l.active} ngừng bán`, () => `${l.total - l.active} discontinued`) : ''}</div></div>
         <button class="btn sm" data-renameline="${esc(l.name)}" aria-label="Đổi tên">${icon('pencil', 13)} <span class="mg-bl">Đổi tên</span></button>
         <button class="btn sm red-o" data-delline="${esc(l.name)}" aria-label="Xoá">${icon('trash2', 13)} <span class="mg-bl">Xoá</span></button></div>`).join('')
         || '<div class="sm mut">Chưa có sản phẩm, dịch vụ nào.</div>'}</div>
     </div>
 
     <div class="mg-part" data-mg>
-      <div class="mg-part-h"><span class="mg-no">2</span><div class="grow"><div class="b">Gói dịch vụ (<span data-mg-n>${d.products.length}</span>)</div>
-        <div class="xs mut"><b>Thêm</b> gói mới · <b>Bớt</b> bằng "Ngừng bán" (gói đã từng báo giá — giữ đúng hoa hồng cũ) hoặc "Xoá" (chỉ gói chưa từng dùng, ví dụ tạo nhầm).</div></div>
+      <div class="mg-part-h"><span class="mg-no">2</span><div class="grow"><div class="b">${tr('Gói dịch vụ')} (<span data-mg-n>${d.products.length}</span>)</div>
+        <div class="xs mut">${tf(() => '<b>Thêm</b> gói mới · <b>Bớt</b> bằng "Ngừng bán" (gói đã từng báo giá — giữ đúng hoa hồng cũ) hoặc "Xoá" (chỉ gói chưa từng dùng, ví dụ tạo nhầm).',
+          () => '<b>Add</b> new packages · <b>Remove</b> with "Discontinue" (packages already quoted - keeps recorded commission) or "Delete" (only never-used packages, e.g. created by mistake).')}</div></div>
         <button class="btn primary sm" data-addproduct>+ Thêm gói dịch vụ</button></div>
       <div class="card">
         <div class="row wrap mg-filter" style="gap:8px">

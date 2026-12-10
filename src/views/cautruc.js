@@ -5,7 +5,7 @@ import { state } from '../state.js';
 import { esc, mount, chip, toast, modal, fmtDate, confirmDialog } from '../ui.js';
 import { icon } from '../icons.js';
 import { BRAND_LOGO } from '../const.js';
-import { t as tr, personName } from '../i18n.js';
+import { t as tr, tf, personName } from '../i18n.js';
 
 /* 7 cấp + nhánh HCNS. `role` = vai trò tài khoản đang có; null = cấp mới chưa có vai trò. */
 const LEVELS = [
@@ -39,6 +39,8 @@ function applyLogo(src) {
   document.querySelectorAll('img.brand-logo, img.login-brand').forEach(img => { img.src = src || BRAND_LOGO; });
 }
 
+const accounts = (n) => tf(() => `${n} tài khoản`, () => `${n} account${n === 1 ? '' : 's'}`);
+
 export async function render(el) {
   if (state.me.role !== 'admin') {
     el.innerHTML = `<div class="card" style="text-align:center;padding:28px">${icon('lock', 36)}<div class="b mt">${tr('Chỉ Admin / Ban Giám đốc')}</div></div>`;
@@ -66,7 +68,7 @@ export async function render(el) {
         <div class="xs mut mb">${tr('Mỗi loại có một mẫu "Đang dùng" — mọi người tải đúng bản mới nhất ở đây thay vì gửi qua Zalo.')}</div>
         <div class="cs-tpls">${d.templates.map(t => { const ext = (t.filename.split('.').pop() || '').toLowerCase(); return `<div class="tk-file">
           <span class="tk-ext" style="background:${EXT_TONE[ext] || 'var(--mut)'}">${esc(ext.toUpperCase().slice(0, 4))}</span>
-          <span class="grow"><span class="b sm">${esc(t.kind)}</span><br><button type="button" class="tk-dl xs" data-tpl-dl="${esc(t.id)}">${esc(t.filename)}</button><span class="xs mut"> · v${t.version} · ${fmtDate(t.created_at)}</span></span>
+          <span class="grow"><span class="b sm">${esc(tr(t.kind))}</span><br><button type="button" class="tk-dl xs" data-tpl-dl="${esc(t.id)}">${esc(t.filename)}</button><span class="xs mut"> · v${t.version} · ${fmtDate(t.created_at)}</span></span>
           ${t.is_default ? chip('Đang dùng', 'green') : `<button type="button" class="btn sm" data-tpl-def="${esc(t.id)}">${tr('Đặt mặc định')}</button>`}
           <button type="button" class="btn sm" data-tpl-del="${esc(t.id)}" aria-label="${esc(tr('Xoá mẫu'))}">${icon('trash2', 13)}</button></div>`; }).join('')
           || `<div class="sm mut">${tr('Chưa có mẫu biểu nào.')}</div>`}</div>
@@ -74,16 +76,16 @@ export async function render(el) {
     </div>
 
     <div class="card">
-      <div class="row wrap"><b>${icon('usersRound', 16)} ${tr('Phân tầng chức danh')}</b><span class="grow"></span><span class="xs mut">Admin › BOD › ${tr('Giám đốc bộ phận')} › ${tr('Trưởng phòng')} › ${tr('Trưởng nhóm')} › ${tr('Nhân viên')} › ${tr('Thực tập')}</span></div>
-      <div class="cs-tree mt">${LEVELS.map(([lv, n, role]) => node(d, lv, `${tr('Cấp')} ${lv}`, n, role ? `${byRole(role).length} ${tr('tài khoản')}` : tr('cấp mới'), lv - 1, '')).join('')}
-        ${node(d, 'hr', tr('Nhánh'), 'HCNS', `${byRole('hr').length} ${tr('tài khoản')}`, 0, 'branch')}
+      <div class="row wrap"><b>${icon('usersRound', 16)} ${tr('Phân tầng chức danh')}</b><span class="grow"></span><span class="xs mut">${['Admin', 'BOD', 'Giám đốc bộ phận', 'Trưởng phòng', 'Trưởng nhóm', 'Nhân viên', 'Thực tập'].map(x => esc(tr(x))).join(' › ')}</span></div>
+      <div class="cs-tree mt">${LEVELS.map(([lv, n, role]) => node(d, lv, tf(() => `Cấp ${lv}`, () => `Level ${lv}`), tr(n), role ? accounts(byRole(role).length) : tr('cấp mới'), lv - 1, '')).join('')}
+        ${node(d, 'hr', tr('Nhánh'), tr('HCNS'), accounts(byRole('hr').length), 0, 'branch')}
       </div>
-      <div class="xs mut mt">${tr('Tài khoản hiện có:')} ${state.users.map(u => esc(personName(u.name))).join(', ')}.</div>
+      <div class="xs mut mt"><span>${tr('Tài khoản hiện có:')}</span> ${state.users.map(u => esc(personName(u.name))).join(', ')}.</div>
     </div>`;
 
   const node = (d, key, lvLabel, name, count, depth, cls) => `<div class="cs-node ${cls}" style="--d:${depth}">
       <span class="cs-lv ${key === 'hr' ? 'hr' : ''}">${esc(lvLabel)}</span><span class="cs-n">${esc(name)}</span>
-      <span class="cs-titles">${(d.titles[key] || []).map((x, i) => `<span class="chip grey">${esc(x)} <button type="button" class="cs-x" data-title-rm="${key}|${i}" aria-label="${esc(tr('Gỡ chức danh'))} ${esc(x)}">×</button></span>`).join('')}</span>
+      <span class="cs-titles">${(d.titles[key] || []).map((x, i) => `<span class="chip grey"><span>${esc(x)}</span> <button type="button" class="cs-x" data-title-rm="${key}|${i}" aria-label="${esc(tf(() => `Gỡ chức danh ${x}`, () => `Remove title ${tr(x)}`))}">×</button></span>`).join('')}</span>
       <span class="grow"></span><span class="xs mut">${esc(count)}</span>
       <button type="button" class="btn sm" data-title-add="${key}">+ ${tr('Chức danh')}</button></div>`;
 
@@ -114,19 +116,19 @@ export async function render(el) {
     });
     el.querySelectorAll('[data-tpl-def]').forEach(b => b.onclick = async () => {
       const t = d.templates.find(x => x.id === b.dataset.tplDef);
-      try { await patch('/templates/' + t.id, { isDefault: true }); toast(`${tr('Đã đặt')} "${t.filename}" ${tr('làm mẫu mặc định')}`, 'ok'); render(el); }
+      try { await patch('/templates/' + t.id, { isDefault: true }); toast(tf(() => `Đã đặt "${t.filename}" làm mẫu mặc định`, () => `"${t.filename}" is now the default template`), 'ok'); render(el); }
       catch (e) { toast(e.message, 'err'); }
     });
     el.querySelectorAll('[data-tpl-del]').forEach(b => b.onclick = () => {
       const t = d.templates.find(x => x.id === b.dataset.tplDel);
-      confirmDialog('Xoá mẫu biểu', `${tr('Xoá')} "${t.filename}"? ${tr('Tệp bị xoá khỏi kho, không khôi phục được.')}`, async () => {
+      confirmDialog('Xoá mẫu biểu', tf(() => `Xoá "${t.filename}"? Tệp bị xoá khỏi kho, không khôi phục được.`, () => `Delete "${t.filename}"? The file is removed from storage and cannot be restored.`), async () => {
         try { await del('/templates/' + t.id); toast(tr('Đã xoá mẫu'), 'ok'); render(el); } catch (e) { toast(e.message, 'err'); return false; }
       });
     });
     el.querySelector('[data-tpl-add]').onclick = () => {
       const { root } = modal({
         title: 'Tải mẫu biểu lên',
-        fields: [{ name: 'kind', label: 'Loại mẫu', type: 'select', options: d.kinds }],
+        fields: [{ name: 'kind', label: 'Loại mẫu', type: 'select', options: d.kinds.map(k => ({ v: k, n: k })) }],
         html: `<label class="f"><span>${tr('Tệp mẫu')} *</span><input type="file" name="__file" accept=".doc,.docx,.xls,.xlsx,.pdf,.ppt,.pptx"></label>
           <div class="xs mut">${tr('Word, Excel, PowerPoint hoặc PDF, tối đa 8MB. Mẫu đầu tiên của mỗi loại tự thành mẫu đang dùng.')}</div>`,
         submitText: 'Tải lên',
@@ -134,7 +136,7 @@ export async function render(el) {
           const f = root.querySelector('input[type=file]').files[0];
           if (!f) { toast(tr('Chọn tệp mẫu'), 'err'); return false; }
           if (f.size > 8 * 1024 * 1024) { toast(tr('Tệp vượt quá 8MB'), 'err'); return false; }
-          try { await post('/templates', { kind: v.kind, filename: f.name, mime: mimeOf(f), dataBase64: await fileToBase64(f) }); toast(tr('Đã tải mẫu') + ' ' + v.kind.toLowerCase(), 'ok'); render(el); }
+          try { await post('/templates', { kind: v.kind, filename: f.name, mime: mimeOf(f), dataBase64: await fileToBase64(f) }); toast(tf(() => 'Đã tải mẫu ' + v.kind.toLowerCase(), () => 'Uploaded template: ' + tr(v.kind)), 'ok'); render(el); }
           catch (e) { toast(e.message, 'err'); return false; }
         },
       });

@@ -215,6 +215,8 @@ const ROUND_EN = { 'V1 (TPKD)': 'V1 (Sales Manager)', 'V2 (Giám đốc)': 'V2 (
 
 const n = (x) => personName(x);
 const vnd = (s) => String(s).replace(/(\d[\d.,]*)\s?đ(?![\p{L}])/gu, (m, x) => (/^\d{1,3}(\.\d{3})+$/.test(x) ? x.replace(/\./g, ',') : x) + ' VND');
+/** "120 tr" → "120M", "1,3 tỷ" → "1.3B" (cách viết tiền rút gọn của máy chủ). */
+const trMoney = (s) => String(s).replace(/([\d.,]+)\s?(tr|tỷ)(?![\p{L}])/gu, (_, x, u) => x.replace(',', '.') + (u === 'tỷ' ? 'B' : 'M'));
 function overCap(s) {
   const m = /^ Vượt trần riêng: (.+)\.$/.exec(s || '');
   if (!m) return s ? ' ' + d(s.trim()) : '';
@@ -337,6 +339,47 @@ const SERVER_PATTERNS = [
   [/^(.+) quá xa trong tương lai$/, (m) => `${label(m[1])} is too far in the future`],
   [/^(.+) không đúng định dạng$/, (m) => `${label(m[1])} is not in a valid format`],
   [/^(.+) không hợp lệ$/, (m) => `${label(m[1])} is invalid`],
+  // Đợt 6 phân hệ — thông báo & lỗi mới (routes/deals.js, routes/work.js, lib/perm.js, routes/system.js)
+  [/^(.+) đề xuất thêm dịch vụ: (.+)$/, (m) => `${n(m[1])} proposed a new service: ${d(m[2])}`],
+  [/^💡 (.+) đề xuất công việc$/, (m) => `💡 ${n(m[1])} proposed a task`],
+  [/^giá dự kiến (.+)$/, (m) => `expected price ${vnd(m[1])}`],
+  [/^(.+) \(dưới ngưỡng — Trưởng phòng duyệt\)$/, (m) => `${d(m[1])} (below the limit - approved by the Manager)`],
+  [/^Tài khoản của bạn chưa được cấp tính năng "(.+)"\. Liên hệ Admin để được cấp quyền\.$/, (m) => `Your account has not been granted the "${t(m[1])}" feature. Contact an Admin to get access.`],
+  [/^Cấp của bạn chưa được quyền "(.+)" ở tính năng "(.+)"\.$/, (m) => `Your level does not have the "${t(m[1])}" permission for the "${t(m[2])}" feature.`],
+  [/^Gói đã có trong (\d+) báo giá nên không xoá hẳn được — hãy ngừng bán để giữ đúng hoa hồng đã ghi nhận$/, (m) => `This package is used in ${m[1]} quote(s), so it cannot be deleted - discontinue it instead to keep recorded commissions correct`],
+  [/^"(.+)" còn (\d+) gói dịch vụ — chọn nơi chuyển gói sang trước khi xoá$/, (m) => `"${d(m[1])}" still has ${m[2]} service package(s) - choose where to move them before deleting`],
+  [/^Hãy trả lời đủ (\d+) câu$/, (m) => `Please answer all ${m[1]} questions`],
+  [/^Đã gửi đề xuất tới (\d+) người trong Ban Giám đốc$/, (m) => `Proposal sent to ${m[1]} Board member(s)`],
+  // Dữ liệu mẫu (server/lib/db.js) — thông báo có chèn số / tên
+  [/^Liên hệ mới (\d+)$/, (m) => `New contact ${m[1]}`],
+  [/^Chờ duyệt chiết khấu ([\d.,]+)%$/, (m) => `Discount awaiting approval: ${m[1]}%`],
+  [/^Báo giá (.+) vượt ngưỡng ([\d.,]+)%\.$/, (m) => `Quote ${d(m[1])} exceeds the ${m[2]}% threshold.`],
+  [/^Deal "(.+)" đã (\d+) ngày không có hoạt động\.$/, (m) => `Deal "${d(m[1])}" has had no activity for ${m[2]} days.`],
+  [/^TP giao: (.+)$/, (m) => `Assigned by manager: ${d(m[1])}`],
+  // Hồ sơ nhân sự › Thành tích & vi phạm (server/lib/record.js)
+  [/^Chốt (\d+) deal tháng này$/, (m) => `Closed ${m[1]} deal${m[1] === '1' ? '' : 's'} this month`],
+  [/^Chốt (\d+) deal trong 12 tháng$/, (m) => `Closed ${m[1]} deal${m[1] === '1' ? '' : 's'} in 12 months`],
+  [/^Tổng giá trị (.+)$/, (m) => `Total value ${trMoney(m[1])}`],
+  [/^Tổng ([\d.,]+ (?:tr|tỷ))$/, (m) => `Total ${trMoney(m[1])}`],
+  [/^lớn nhất: (.+) \(([\d.,]+ (?:tr|tỷ))\)$/, (m) => `largest: ${d(m[1])} (${trMoney(m[2])})`],
+  [/^Top (\d+) doanh số tháng (\d\d\/\d{4})$/, (m) => `Top ${m[1]} in sales for ${m[2]}`],
+  [/^([\d.,]+ (?:tr|tỷ)) — dẫn đầu (\d+) sales có doanh số$/, (m) => `${trMoney(m[1])} - ahead of ${m[2]} reps with sales`],
+  [/^KPI tháng này: (.+)$/, (m) => `KPI this month: ${t(m[1])}`],
+  [/^KPI tháng (\d\d\/\d{4}): (.+)$/, (m) => `KPI for ${m[1]}: ${t(m[2])}`],
+  [/^([\d.]+) điểm \(đang cập nhật\)$/, (m) => `${m[1]} points (updating)`],
+  [/^([\d.]+) điểm — dưới chuẩn 60$/, (m) => `${m[1]} points - below the 60 standard`],
+  [/^([\d.]+) điểm$/, (m) => `${m[1]} points`],
+  [/^(\d+)\/(\d+) ngày tháng này$/, (m) => `${m[1]}/${m[2]} days this month`],
+  [/^Hoàn thành (\d+) khoá đào tạo$/, (m) => `Completed ${m[1]} training course${m[1] === '1' ? '' : 's'}`],
+  [/^Hoa hồng được duyệt (.+)$/, (m) => `Approved commission ${trMoney(m[1])}`],
+  [/^Không nộp báo cáo EOD (\d+) ngày$/, (m) => `EOD report not submitted on ${m[1]} day(s)`],
+  [/^Nộp báo cáo EOD trễ hạn (\d+) lần$/, (m) => `EOD report submitted late ${m[1]} time(s)`],
+  [/^(\d+) công việc đang quá hạn$/, (m) => `${m[1]} task${m[1] === '1' ? '' : 's'} overdue`],
+  [/^Hoàn thành trễ hạn (\d+) công việc$/, (m) => `${m[1]} task${m[1] === '1' ? '' : 's'} completed late`],
+  [/^Nhận việc chậm quá SLA (\d+) lần$/, (m) => `Accepted tasks past the SLA ${m[1]} time(s)`],
+  [/^(\d+) deal đang quá SLA chăm sóc$/, (m) => `${m[1]} deal${m[1] === '1' ? '' : 's'} past the follow-up SLA`],
+  // Biểu đồ / danh sách: "N báo giá", "N cảnh báo"
+  [/^(\d+) báo giá$/, (m) => `${m[1]} quote${m[1] === '1' ? '' : 's'}`],
 ];
 
 /** Nhãn trường mà server chèn vào câu lỗi (có thể đã viết thường). */
@@ -401,6 +444,7 @@ const CATALOG_EN = {
  * "Công ty CP Sữa Việt Xanh" → "Viet Xanh Dairy JSC"; "UBND tỉnh Bình Dương" → "Binh Duong Provincial
  * People's Committee"; "Công ty An Khang Group 01" → "An Khang Group 01". */
 const ORG_RULES = [
+  [/^Đối tác (.+)$/i, (x) => `${x} Partner`],
   [/^Tổng công ty (.+)$/i, (x) => `${x} Corporation`],
   [/^Công ty (?:CP|Cổ phần) (.+)$/i, (x) => `${x} JSC`],
   [/^Công ty TNHH (?:MTV )?(.+)$/i, (x) => `${x} Co., Ltd.`],
@@ -480,7 +524,7 @@ function d(s) {
   return k;
 }
 
-/** Dịch một chuỗi hiển thị: thử nguyên câu trước, rồi tách theo dấu phân cách " · " / " → " mà các
+/** Dịch một chuỗi hiển thị: thử nguyên câu trước, rồi tách theo dấu phân cách " · " / " → " / " — " mà các
  * view dùng để ghép nhiều mẩu (vd "Tên khách · 16:23 08-09 · Tên sale"), và bỏ ký hiệu đầu dòng. */
 export function translateText(s) {
   if (!s || !VI_CHARS.test(s)) return s;
@@ -489,7 +533,7 @@ export function translateText(s) {
   const core = s.trim();
   const whole = dict(core) || matchPattern(core);
   if (whole) return lead + whole + tail;
-  const out = core.split(/(\s[·→|]\s)/).map((seg) => {
+  const out = core.split(/(\s[·→|—]\s)/).map((seg) => {
     if (!VI_CHARS.test(seg)) return seg;
     const m = /^([•\-–—:\s]*)(.*?)([\s:]*)$/s.exec(seg);
     return m[1] + d(m[2]) + m[3];

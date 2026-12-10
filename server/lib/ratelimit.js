@@ -1,7 +1,7 @@
 /**
- * Chống dò mật khẩu: đếm số lần đăng nhập SAI theo (định danh + IP) trong 1 cửa sổ thời gian.
- * Lưu ở D1 (bảng nv_login_attempts) thay vì SHARED_KV vì cần đọc-rồi-tăng chính xác trong cùng
- * 1 request — KV không có atomic increment nên dễ đếm thiếu khi nhiều request đua nhau tới.
+ * Chống dò mật khẩu: đếm số lần thử xác thực theo (định danh + IP) trong 1 cửa sổ thời gian.
+ * Lưu ở D1 bằng một UPSERT nguyên tử thay vì tách SELECT/UPDATE — KV không có atomic increment,
+ * còn read-before-write cho phép nhiều request song song cùng vượt qua một ngưỡng cũ.
  * Không cần TTL: cửa sổ tự hết hạn dựa vào window_start, hàng cũ tự "nguội" (không còn chặn)
  * dù chưa bị dọn — số hàng phát sinh tối đa bằng số cặp (định danh, IP) từng gõ sai, không đáng kể.
  */
@@ -21,30 +21,28 @@ export function clientIp(request) {
   return request.headers.get('cf-connecting-ip') || 'unknown';
 }
 
-/** Kiểm tra xem (định danh+IP) có đang bị khoá tạm do đăng nhập sai quá nhiều lần không. */
-export async function loginRateLimited(env, identifier, ip) {
-  const row = await env.DB.prepare('SELECT count, window_start FROM nv_login_attempts WHERE rl_key=?')
-    .bind(rlKey(identifier, ip)).first();
-  if (!row) return { blocked: false };
-  const elapsed = now() - Number(row.window_start);
-  if (elapsed >= WINDOW_SEC) return { blocked: false }; // cửa sổ cũ đã qua
-  if (Number(row.count) >= MAX_ATTEMPTS) return { blocked: true, retryAfterSec: WINDOW_SEC - elapsed };
-  return { blocked: false };
-}
-
-/** Ghi nhận 1 lần đăng nhập sai — tăng bộ đếm, hoặc mở cửa sổ mới nếu cửa sổ cũ đã hết hạn. */
-export async function recordLoginFailure(env, identifier, ip) {
+/** Atomically reserve one authentication attempt for (identifier + IP).
+ * Incrementing before password verification prevents parallel requests from all passing
+ * a separate read/check step at the same time. A successful login clears the counter.
+ */
+export async function consumeLoginAttempt(env, identifier, ip) {
   const key = rlKey(identifier, ip);
   const t = now();
-  const row = await env.DB.prepare('SELECT count, window_start FROM nv_login_attempts WHERE rl_key=?').bind(key).first();
-  if (!row || t - Number(row.window_start) >= WINDOW_SEC) {
-    await env.DB.prepare(
-      'INSERT INTO nv_login_attempts (rl_key,count,window_start,updated_at) VALUES (?,1,?,?) ' +
-      'ON CONFLICT(rl_key) DO UPDATE SET count=1,window_start=excluded.window_start,updated_at=excluded.updated_at')
-      .bind(key, t, t).run();
-  } else {
-    await env.DB.prepare('UPDATE nv_login_attempts SET count=count+1, updated_at=? WHERE rl_key=?').bind(t, key).run();
-  }
+  const row = await env.DB.prepare(
+    `INSERT INTO nv_login_attempts (rl_key,count,window_start,updated_at) VALUES (?,1,?,?)
+     ON CONFLICT(rl_key) DO UPDATE SET
+       count=CASE WHEN excluded.window_start - nv_login_attempts.window_start >= ? THEN 1 ELSE nv_login_attempts.count+1 END,
+       window_start=CASE WHEN excluded.window_start - nv_login_attempts.window_start >= ? THEN excluded.window_start ELSE nv_login_attempts.window_start END,
+       updated_at=excluded.updated_at
+     RETURNING count,window_start`
+  ).bind(key, t, t, WINDOW_SEC, WINDOW_SEC).first();
+
+  const count = Number(row?.count || 0);
+  const windowStart = Number(row?.window_start || t);
+  const elapsed = Math.max(0, t - windowStart);
+  return count > MAX_ATTEMPTS
+    ? { blocked: true, retryAfterSec: Math.max(1, WINDOW_SEC - elapsed), count }
+    : { blocked: false, count };
 }
 
 /** Đăng nhập đúng → xoá bộ đếm để không cộng dồn sang lần sau. */

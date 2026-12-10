@@ -5,7 +5,7 @@ import { get, put } from '../api.js';
 import { state } from '../state.js';
 import { esc, mount, chip, toast, modal } from '../ui.js';
 import { icon } from '../icons.js';
-import { t as tr } from '../i18n.js';
+import { t as tr, tf } from '../i18n.js';
 
 const TOGGLES = [
   ['on', 'Bật AI trợ lý cho toàn công ty', 'Tắt thì mục AI Trợ lý biến khỏi menu của mọi người (trừ Admin) và máy chủ từ chối yêu cầu AI'],
@@ -36,7 +36,7 @@ export async function render(el) {
           ${(ai.providers || []).map(p => `<label class="ai-prov"><input type="radio" name="prov" value="${esc(p.key)}" ${s.provider === p.key ? 'checked' : ''}>
             <span class="grow"><span class="b sm">${esc(p.icon || '')} ${esc(p.label)}</span><br><span class="xs mut">${esc(p.model || '')}</span></span>
             ${p.configured ? chip('Sẵn sàng', 'green') : chip('Chưa có khoá API', 'grey')}</label>`).join('')}
-          <label class="ai-prov"><input type="radio" name="prov" value="auto" ${!s.provider || s.provider === 'auto' ? 'checked' : ''}><span class="grow"><span class="b sm">${tr('Tự động')}</span><br><span class="xs mut">${tr('Dùng mô hình đang sẵn sàng — hiện tại:')} ${esc(ai.active || 'mock')}</span></span></label>
+          <label class="ai-prov"><input type="radio" name="prov" value="auto" ${!s.provider || s.provider === 'auto' ? 'checked' : ''}><span class="grow"><span class="b sm">${tr('Tự động')}</span><br><span class="xs mut">${tf(() => 'Dùng mô hình đang sẵn sàng — hiện tại: ', () => 'Uses whichever model is ready - currently: ')}${esc(ai.active || 'mock')}</span></span></label>
           <div class="sec-title">${tr('Tác vụ AI đang có')}</div>
           <div class="row wrap" style="gap:6px">${(ai.tasks || []).map(t => chip(t.label, 'blue')).join('')}</div>
         </div>

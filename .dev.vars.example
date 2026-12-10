@@ -1,36 +1,29 @@
-# Copy file này thành .dev.vars rồi điền key thật để test AI ở local.
-# Không có key thì app vẫn chạy đầy đủ bằng AI mẫu (offline).
-# .dev.vars đã nằm trong .gitignore nên không sợ lộ key.
+# Copy this file to .dev.vars and fill in secrets only on your local machine.
+# Never commit .dev.vars or paste its contents into issue trackers.
 
-# Chế độ vận hành — 'demo' | 'production'. KHÔNG khai báo (hoặc khai báo giá trị khác 'demo')
-# → mặc định 'production' (fail-safe: quên cấu hình thì KHÔNG tự nạp dữ liệu giả vào CSDL thật).
-# 'demo': seed() nạp đầy đủ 5 tài khoản demo + dữ liệu mẫu ở lần chạy đầu (CSDL nv_users rỗng).
-# 'production': KHÔNG seed dữ liệu giả; lần chạy đầu chỉ khởi tạo đúng 1 tài khoản admin từ
-# BOOTSTRAP_ADMIN_EMAIL/BOOTSTRAP_ADMIN_PASSWORD bên dưới (thiếu 1 trong 2 thì không tạo gì cả).
+# Runtime mode: demo | production. Missing/other values default to production.
 APP_MODE=demo
+DEMO_ACCOUNT_PASSWORD=
 
-# Chỉ dùng khi APP_MODE=production và CSDL nv_users đang rỗng — khởi tạo tài khoản admin đầu
-# tiên (buộc đổi mật khẩu ở lần đăng nhập đầu). Không có tác dụng khi đã có tài khoản nào rồi.
+# Required only for first production bootstrap when nv_users is empty.
 BOOTSTRAP_ADMIN_EMAIL=
 BOOTSTRAP_ADMIN_PASSWORD=
 
+# Optional AI providers. Leave blank to use the built-in offline/demo behavior.
 GEMINI_API_KEY=
 ANTHROPIC_API_KEY=
-
-# Tuỳ chọn — bỏ trống thì dùng mặc định trong code
 GEMINI_MODEL=
 CLAUDE_MODEL=
 
-# Các tích hợp còn ở chế độ mock
+# Optional external integrations (currently mock unless separately implemented).
 TENDER_API_KEY=
 PBX_API_KEY=
 
-# Khoá cho bộ lập lịch gọi /api/__cron (M10 Automation). Bắt buộc khi deploy thật.
-CRON_SECRET=doi-thanh-chuoi-ngau-nhien
+# Generate a unique random value for each environment.
+CRON_SECRET=replace-with-a-unique-random-secret
 
-# Web Push (tạo một cặp VAPID P-256 riêng cho môi trường local/production).
-# PUBLIC_KEY có thể lộ cho trình duyệt; PRIVATE_KEY chỉ đặt trong .dev.vars/Worker Secret.
-# VAPID_SUBJECT phải là mailto: hoặc URL https hợp lệ, ví dụ mailto:ops@netviet.vn.
+# Web Push VAPID keys: generate a separate pair per environment.
+# Keep the private key secret; the public key may be exposed to browsers.
 VAPID_PUBLIC_KEY=
 VAPID_PRIVATE_KEY=
-VAPID_SUBJECT=mailto:ops@netviet.vn
+VAPID_SUBJECT=mailto:admin@example.com

@@ -1,17 +1,18 @@
 {
-  "name": "netviet-sales-os",
+  "name": "enterprise-sales-os",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "NetViet Sales OS — lớp cấu hình chạy local (Cloudflare Worker + D1 + KV)",
+  "description": "Enterprise Sales OS — full-stack B2B sales operations information system",
   "scripts": {
     "assets": "node local/sync-assets.mjs",
     "build": "node local/sync-assets.mjs --copy",
-    "deploy:personal": "npm run build && wrangler deploy --keep-vars",
     "dev": "npm run assets && wrangler dev --local --port 8787",
     "start": "npm run dev",
     "clean": "rm -rf public .wrangler",
-    "reset-db": "rm -rf .wrangler/state/v3/d1"
+    "reset-db": "rm -rf .wrangler/state/v3/d1",
+    "check": "find server src local -type f \\( -name '*.js' -o -name '*.mjs' \\) -print0 | xargs -0 -n1 node --check && node --check server.js",
+    "test": "node --test"
   },
   "devDependencies": {
     "wrangler": "^4.130.0"

@@ -7,6 +7,8 @@
 
 It is a professional organisational based project looking at how business needs and processes can be turned into a role-based information system using web technologies and Cloud based services.
 
+
+
 ## 1. Project Overview
 
 | Attribute | Description |
@@ -38,6 +40,7 @@ Enterprise Sales Operations System consist of many related activities, including
 ##2. System Modules & Functionalities
 
 The application consists of 6 integrated modules as follows:
+
 | **Module**  | **Functionality**                                           |
 |-------------|------------------------------------------------------------|
 | **Home**    | Personal / Team Dashboard’s, KPI’s, Pipeline summaries, Alerts/Notifications etc. |
@@ -71,6 +74,7 @@ The application consists of 6 integrated modules as follows:
 - Role-based permissions and feature/action authorization.
 - Audit records for supported sensitive operations.
 - Product and Sales Kit administration.
+
 
 
 ## 3. Academic Perspective: Business Information Systems
@@ -124,7 +128,6 @@ The system provides the grounds for research into:
 - Intelligent Information Systems and Business Workflow Supported by AI.
 
 Future areas of research may include examining efficiency of workflows, performance measurements of operational processes, and ways to incorporate AI-based decision-making into enterprise systems.
-
 
 ## 4. Professional Perspective: Engineering and Implementation
 
@@ -215,6 +218,7 @@ The local dev wrapper makes the app handler work in the cloudflare worker enviro
 | Development | Node.js 20+, npm, Wrangler 4 |
 | Testing | Node.js built-in test runner |
 
+---
 
 ## 6. AI and External Integration Status
 
@@ -235,6 +239,7 @@ The application includes integration code paths for selected external services. 
 
 AI-dependent screens should not be interpreted as evidence that all AI workflows are backed by live provider calls. Live functionality requires valid credentials and configuration.
 
+---
 
 ## 7. Security, Quality Assurance and Limitations
 
@@ -275,6 +280,7 @@ Important Limitations are:
 
 See [SECURITY_HARDENING.md](SECURITY_HARDENING.md) for more info.
 
+---
 
 ## 8. Local Development
 
@@ -321,6 +327,7 @@ The local Worker uses local D1/KV/R2 state under `.wrangler/`. It does not conne
 
 Refer to [LOCAL_DEV.md](LOCAL_DEV.md) for environment modes and additional development instructions.
 
+---
 
 ## 9. Repository Structure
 
@@ -335,6 +342,7 @@ tests/           Node.js regression tests
 .github/         Continuous-integration workflow
 ```
 
+---
 
 ## 10. Project Significance
 

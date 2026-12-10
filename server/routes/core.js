@@ -4,7 +4,7 @@ import { createSession, destroySession, readToken, verifyPassword, hashPassword,
 import { appMode } from '../lib/db.js';
 import { computeRecord } from '../lib/record.js';
 import { vPassword, vStrongPassword, vText, vPhone, vDateStr, vEmail } from '../lib/validate.js';
-import { clientIp, loginRateLimited, recordLoginFailure, clearLoginAttempts } from '../lib/ratelimit.js';
+import { clientIp, consumeLoginAttempt, clearLoginAttempts } from '../lib/ratelimit.js';
 import { autoSubmitOutstandingReports } from './work.js';
 import { getSetting } from '../lib/settings.js';
 import { effFeat, effOps, levelOf, FEATURES } from '../lib/perm.js';
@@ -75,19 +75,18 @@ export async function coreRoutes(ctx) {
       .bind(identifier, identifier).first();
     const rlKey = u ? u.id : identifier.toLowerCase();
 
-    // Chống dò mật khẩu: quá 5 lần sai trong 15 phút (theo định danh+IP) thì chặn tạm. Không lộ
-    // việc tài khoản có tồn tại hay không — thông điệp giữ nguyên dạng chung chung.
-    const rl = await loginRateLimited(env, rlKey, ip);
+    // Dành chỗ thử đăng nhập bằng một UPSERT nguyên tử trước khi băm mật khẩu.
+    // Request song song không thể cùng đọc một bộ đếm cũ rồi vượt qua giới hạn.
+    const rl = await consumeLoginAttempt(env, rlKey, ip);
     if (rl.blocked) {
       const mins = Math.max(1, Math.ceil(rl.retryAfterSec / 60));
       return json({ error: `Bạn đã nhập sai quá nhiều lần. Vui lòng thử lại sau khoảng ${mins} phút.` }, 429);
     }
 
-    // Luôn chạy verifyPassword (kể cả khi không có tài khoản, băm vào 1 giá trị giả cố định) để
-    // thời gian phản hồi không tố cáo việc định danh có khớp tài khoản nào hay không.
+    // Luôn chạy verifyPassword (kể cả khi không có tài khoản, băm vào một giá trị giả cố định)
+    // để thời gian phản hồi không tố cáo việc định danh có khớp tài khoản nào hay không.
     const ok = await verifyPassword(password, u ? u.password_hash : DUMMY_PASSWORD_HASH);
     if (!u || !ok) {
-      await recordLoginFailure(env, rlKey, ip);
       await audit(env, null, 'login_failed', 'user', null, { identifier: identifier.slice(0, 80) });
       return genericErr();
     }
@@ -109,12 +108,13 @@ export async function coreRoutes(ctx) {
     if (!ctx.me.must_change_password) {
       const ip = clientIp(ctx.request);
       const rlKey = 'pwchange:' + ctx.me.id;
-      if ((await loginRateLimited(env, rlKey, ip)).blocked) {
+      if (!b.currentPassword) return json({ error: 'Vui lòng nhập mật khẩu hiện tại.' }, 400);
+      const rl = await consumeLoginAttempt(env, rlKey, ip);
+      if (rl.blocked) {
         return json({ error: 'Bạn đã nhập sai mật khẩu hiện tại quá nhiều lần. Vui lòng thử lại sau ít phút.' }, 429);
       }
       const row = await env.DB.prepare('SELECT password_hash FROM nv_users WHERE id=?').bind(ctx.me.id).first();
-      if (!b.currentPassword || !row?.password_hash || !(await verifyPassword(String(b.currentPassword), row.password_hash))) {
-        await recordLoginFailure(env, rlKey, ip);
+      if (!row?.password_hash || !(await verifyPassword(String(b.currentPassword), row.password_hash))) {
         return json({ error: 'Mật khẩu hiện tại không đúng.' }, 400);
       }
       await clearLoginAttempts(env, rlKey, ip);

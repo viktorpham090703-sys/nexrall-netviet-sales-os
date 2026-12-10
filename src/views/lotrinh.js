@@ -6,7 +6,7 @@ import { get, post, put } from '../api.js';
 import { state, isLead } from '../state.js';
 import { esc, mount, chip, toast, stat, empty } from '../ui.js';
 import { icon } from '../icons.js';
-import { t as tr, personName } from '../i18n.js';
+import { t as tr, tf, isEn, personName } from '../i18n.js';
 
 let tab = 'road', cur = null, step = null, answers = {}, graded = null, quiz = null;
 /* Admin xem & tải ảnh lộ trình cho từng vai trò; người khác luôn xem lộ trình của chính mình. */
@@ -36,6 +36,32 @@ const ROADS = {
     ['Tài khoản & quyền', 'Tuần 1', 'Tạo tài khoản, cấp liên kết đặt mật khẩu, phân quyền theo tính năng.'],
     ['Duyệt hồ sơ', 'Tuần 2', 'Duyệt hợp đồng vòng 2, hồ sơ dự thầu.']] },
 };
+/* Bản tiếng Anh của lộ trình — cùng thứ tự chặng với ROADS. */
+const ROADS_EN = {
+  sales: { name: 'Sales executive', steps: [
+    ['Onboarding', 'Week 1', 'NetViet culture, company rules, how to use Sales OS: sign in, log activities, submit the EOD report before 17:00, accept tasks within the SLA.'],
+    ['Products', 'Week 2', 'All service packages: live-action TVC, AI TVC, viral AI videos, Gameshow booking, TikTok/YouTube channel building, KOL livestreams — list prices, maximum discounts, differentiators.'],
+    ['Sales process', 'Week 3', 'Lead → approach → pitch → quote (approval by threshold) → negotiation → contract → production → handover. SLA for each stage.'],
+    ['Consulting skills', 'Weeks 4–5', 'Discovering needs, handling price objections, product demos, writing quote emails with the AI assistant.'],
+    ['Closing & contracts', 'Week 6', 'Contract templates, payment terms, handover to production, commission tracking.'],
+    ['Final assessment', 'Week 8', 'Pass every test with ≥ 80% and reach at least 60 KPI points for the month to become a permanent employee.']] },
+  manager: { name: 'Sales manager / Team lead', steps: [
+    ['Management role', 'Month 1', 'Data scope you can see (your direct reports), assigning sales targets in Sales OS.'],
+    ['Tasks & SLA', 'Month 1', 'Assigning tasks by priority, tracking acceptance SLA, handling overdue tasks and escalations.'],
+    ['Reading team reports', 'Month 2', 'EOD and weekly reports, team KPI; spotting reps who are behind using the "on track" marker.'],
+    ['Approvals & limits', 'Month 2', 'Approving discounts and quotes below the approval limit; quotes at or above it go to the Head of department.'],
+    ['Coaching & PIP', 'Month 3', '1-on-1 coaching, monthly KPI scoring, performance improvement plans (PIP).']] },
+  admin: { name: 'Board of Directors', steps: [
+    ['System overview', 'Week 1', 'The 6-module structure; permissions by level / feature / action.'],
+    ['Managing by numbers', 'Week 1', 'Reading the team console, KPI to date, critical alerts, the sales funnel.'],
+    ['Senior approvals', 'Week 2', 'Approving quotes / contracts above the limit, business plans.'],
+    ['People management', 'Week 2', 'Creating accounts, suspending work, offboarding and handing over data.']] },
+  hr: { name: 'HR & Administration', steps: [
+    ['HR profiles', 'Week 1', 'Managing profiles: identity, ID card, education, positions & experience.'],
+    ['Accounts & permissions', 'Week 1', 'Creating accounts, issuing password setup links, granting features.'],
+    ['Reviewing files', 'Week 2', 'Round-2 contract approval, tender documents.']] },
+};
+const roadOf = (k) => (isEn() ? ROADS_EN : ROADS)[k];
 const ownRoad = () => (ROADS[state.me.role] ? state.me.role : 'sales');
 const roadKey = () => (state.me.role === 'admin' && viewRole) || ownRoad();
 
@@ -74,7 +100,7 @@ export async function render(el, { id } = {}) {
   const draw = (d) => {
     const L = d.lessons;
     const done = L.filter(x => x.passed).length;
-    const road = ROADS[roadKey()];
+    const road = roadOf(roadKey());
     const curStep = Math.min(Math.floor(done / Math.max(1, L.length) * road.steps.length), road.steps.length - 1);
     return `<div class="page-head"><div class="grow"><h2>${tr('Lộ trình đào tạo')}</h2>
         <p>${tr('Lộ trình theo cấp bậc, chức vụ · học tuần tự, bài kiểm tra đạt từ 80% mới mở bài tiếp theo · kết quả cá nhân và nhóm')}</p></div></div>
@@ -89,16 +115,16 @@ export async function render(el, { id } = {}) {
   const roadView = (d, road, cs, done, total) => {
     const si = step == null ? cs : step, st = road.steps[si];
     return `<div class="card">
-      <div class="row"><b>${esc(road.name)}</b><span class="grow"></span>${chip(done + '/' + total + ' ' + tr('bài đạt'), done === total && total ? 'green' : 'amber')}</div>
+      <div class="row"><b>${esc(road.name)}</b><span class="grow"></span>${chip(tf(() => `${done}/${total} bài đạt`, () => `${done}/${total} passed`), done === total && total ? 'green' : 'amber')}</div>
       <div class="xs mut">${tr('Hiển thị theo chức vụ của tài khoản đang đăng nhập · bấm vào từng chặng để xem nội dung chi tiết')}</div>
       ${d.roadImg ? `<img class="lt-img mt" src="${esc(d.roadImg)}" alt="${esc(tr('Ảnh lộ trình'))} ${esc(road.name)}">` : ''}
       <div class="lt-road">${road.steps.map(([n, w], i) => `<button type="button" class="lt-stop ${i < cs ? 'done' : i === cs ? 'cur' : ''} ${step === i ? 'sel' : ''}" data-step="${i}">
         <span class="lt-pin">${i < cs ? icon('circleCheck', 18) : i + 1}</span><span class="lt-nm">${esc(n)}</span><span class="lt-wk">${esc(w)}</span></button>`).join('')}</div>
-      <div class="lt-detail"><b>${tr('Chặng')} ${si + 1} · ${esc(st[0])}</b> <span class="mut">(${esc(st[1])})</span><div class="mt sm">${esc(st[2])}</div></div>
+      <div class="lt-detail"><b>${tf(() => 'Chặng', () => 'Stage')} ${si + 1}</b> · <b>${esc(st[0])}</b> <span class="mut">(${esc(st[1])})</span><div class="mt sm">${esc(st[2])}</div></div>
       ${state.me.role === 'admin' ? `<div class="row wrap mt" style="gap:8px">
-        <select data-road-role class="pq-sel" aria-label="${esc(tr('Lộ trình của vai trò'))}">${Object.entries(ROADS).map(([k, r]) => `<option value="${k}" ${k === roadKey() ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select>
+        <select data-road-role class="pq-sel" aria-label="${esc(tr('Lộ trình của vai trò'))}">${Object.entries(ROADS).map(([k, r]) => `<option value="${k}" ${k === roadKey() ? 'selected' : ''}>${esc(roadOf(k).name)}</option>`).join('')}</select>
         <label class="btn sm" for="lt-img">${icon('upload', 13)} ${tr('Tải ảnh lộ trình cho cấp này')}</label><input id="lt-img" type="file" accept="image/*" hidden>
-        ${d.roadImg ? `<button type="button" class="btn sm" data-img-rm>${tr('Gỡ ảnh')}</button>` : ''}<span class="xs mut">${tr('Ảnh hiện cho mọi tài khoản cùng vai trò')} (${esc(road.name)})</span></div>` : ''}
+        ${d.roadImg ? `<button type="button" class="btn sm" data-img-rm>${tr('Gỡ ảnh')}</button>` : ''}<span class="xs mut">${tf(() => `Ảnh hiện cho mọi tài khoản cùng vai trò (${esc(road.name)})`, () => `Shown to every account with this role (${esc(road.name)})`)}</span></div>` : ''}
     </div>`;
   };
 
@@ -119,14 +145,14 @@ export async function render(el, { id } = {}) {
           <span class="lt-cap">Video ${i + 1} · ${esc(t.title)}</span></div>
         <div class="row mt"><span class="sm grow">${esc(t.description || '')}</span>
           ${watched ? chip(tr('Đã xem video'), 'green') : `<button type="button" class="btn sm" data-watched>${tr('Tôi đã xem xong video')}</button>`}</div>
-        <div class="sec-title">${tr('Bài kiểm tra video')} ${i + 1} <span class="xs mut" style="text-transform:none;letter-spacing:0">· ${Q.length || 5} ${tr('câu')} · ${tr('cần')} ≥ ${d.passPct}%</span></div>
+        <div class="sec-title">${tf(() => `Bài kiểm tra video ${i + 1}`, () => `Video ${i + 1} test`)} <span class="xs mut" style="text-transform:none;letter-spacing:0">${tf(() => `· ${Q.length || 5} câu · cần ≥ ${d.passPct}%`, () => `· ${Q.length || 5} questions · pass ≥ ${d.passPct}%`)}</span></div>
         ${!watched ? `<div class="err-box" style="background:#FFFBEB;border-color:#FDE68A;color:#92400E">${icon('lock', 14)} ${tr('Xem hết video rồi bấm "Tôi đã xem xong video" để mở bài kiểm tra.')}</div>` : !Q.length ? empty('circleAlert', 'Không tải được bài kiểm tra.') : `
-        <form data-quiz>${Q.map((x, qi) => `<div class="lt-q"><div class="lt-qt">${qi + 1}. ${esc(x.q)}</div>
+        <form data-quiz>${Q.map((x, qi) => `<div class="lt-q"><div class="lt-qt">${qi + 1}. <span>${esc(x.q)}</span></div>
           ${x.opts.map((o, oi) => `<label class="lt-opt"><input type="radio" name="q${qi}" value="${oi}" ${String(answers[qi]) === String(oi) ? 'checked' : ''} ${graded ? 'disabled' : ''}> ${esc(o)}</label>`).join('')}</div>`).join('')}
           ${graded ? `<div class="lt-score ${graded.passed ? 'pass' : 'fail'}"><span class="lt-big">${graded.pct}%</span><span>${graded.passed
-            ? (graded.nextId ? tr('Đạt. Đã ghi hoàn thành khoá học và mở khoá video') + ' ' + (i + 2) + '.' : tr('Đạt. Bạn đã hoàn thành toàn bộ lộ trình bài giảng.'))
-            : tr('Chưa đạt') + ` ${d.passPct}%. ` + (i + 1 < L.length ? tr('Video tiếp theo vẫn khoá — xem lại video và làm lại bài kiểm tra.') : tr('Xem lại video và làm lại bài kiểm tra.'))}</span></div>` : ''}
-          <div class="row mt">${graded ? `<button type="button" class="btn" data-retry>${tr('Làm lại')}</button>${graded.passed && graded.nextId ? `<button type="button" class="btn primary" data-next="${esc(graded.nextId)}">${tr('Sang video')} ${i + 2} →</button>` : ''}`
+            ? (graded.nextId ? tf(() => `Đạt. Đã ghi hoàn thành khoá học và mở khoá video ${i + 2}.`, () => `Passed. The lesson is recorded as completed and video ${i + 2} is unlocked.`) : tr('Đạt. Bạn đã hoàn thành toàn bộ lộ trình bài giảng.'))
+            : tf(() => `Chưa đạt ${d.passPct}%. `, () => `Below ${d.passPct}%. `) + (i + 1 < L.length ? tr('Video tiếp theo vẫn khoá — xem lại video và làm lại bài kiểm tra.') : tr('Xem lại video và làm lại bài kiểm tra.'))}</span></div>` : ''}
+          <div class="row mt">${graded ? `<button type="button" class="btn" data-retry>${tr('Làm lại')}</button>${graded.passed && graded.nextId ? `<button type="button" class="btn primary" data-next="${esc(graded.nextId)}">${tf(() => `Sang video ${i + 2}`, () => `Go to video ${i + 2}`)} →</button>` : ''}`
             : `<button type="submit" class="btn primary">${tr('Nộp bài')}</button>`}</div></form>`}
       </div></div>`;
   };
@@ -138,13 +164,13 @@ export async function render(el, { id } = {}) {
     const done = L.filter(x => x.passed).length;
     const T = d.team.reduce((s, m) => s + (m.total || 0), 0), D = d.team.reduce((s, m) => s + (m.done || 0), 0), tp = T ? Math.round(D / T * 100) : 0;
     return `<div class="grid g3 mb">
-        ${stat('Bài đã đạt', done + '/' + L.length, done === L.length && L.length ? tr('Hoàn thành lộ trình') : tr('Còn') + ' ' + (L.length - done) + ' ' + tr('bài'), 'blue')}
-        ${stat('Điểm kiểm tra trung bình', avg == null ? '—' : avg + '%', scored.length + ' ' + tr('bài đã làm kiểm tra'), avg != null && avg >= d.passPct ? 'green' : 'amber')}
+        ${stat('Bài đã đạt', done + '/' + L.length, done === L.length && L.length ? tr('Hoàn thành lộ trình') : tf(() => `Còn ${L.length - done} bài`, () => `${L.length - done} left`), 'blue')}
+        ${stat('Điểm kiểm tra trung bình', avg == null ? '—' : avg + '%', tf(() => `${scored.length} bài đã làm kiểm tra`, () => `${scored.length} lesson${scored.length === 1 ? '' : 's'} tested`), avg != null && avg >= d.passPct ? 'green' : 'amber')}
         ${stat('Đóng góp KPI', tr('Chủ động'), tr('Hoàn thành đào tạo được tính vào KPI tháng'), 'red')}
       </div>
       <div class="sec-title">${tr('Kết quả của bạn')}</div>
       <div class="tbl-wrap mb"><table><thead><tr><th>${tr('Bài giảng')}</th><th>${tr('Nhóm')}</th><th class="num">${tr('Điểm cao nhất')}</th><th>${tr('Trạng thái')}</th></tr></thead><tbody>
-        ${L.map((t, k) => `<tr><td>${k + 1}. ${esc(t.title)}</td><td>${esc(t.category || '')}</td><td class="num">${t.best_score == null ? '—' : t.best_score + '%'}</td>
+        ${L.map((t, k) => `<tr><td><span>${k + 1}.</span> <span>${esc(t.title)}</span></td><td>${esc(t.category || '')}</td><td class="num">${t.best_score == null ? '—' : t.best_score + '%'}</td>
           <td>${t.passed ? chip('Đạt', 'green') : t.best_score != null ? chip('Chưa đạt', 'red') : chip('Chưa học', 'grey')}</td></tr>`).join('')}
       </tbody></table></div>
       ${isLead() && d.team.length ? `<div class="sec-title">${tr('Kết quả nhóm')} <span class="xs mut" style="text-transform:none;letter-spacing:0">· ${tr('chỉ cấp quản lý thấy')}</span></div>

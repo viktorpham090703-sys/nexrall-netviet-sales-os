@@ -1,106 +1,85 @@
-# Chạy NetViet Sales OS ở local
+# Run Enterprise Sales OS locally
 
-Repo gốc chỉ chứa source cho nền tảng **Nexrall (Cloudflare Worker)** — không có
-`package.json`, nên `npm install` / `npm run dev` sẽ báo lỗi khi vừa clone về.
-Thư mục này bổ sung lớp cấu hình để chạy được trên máy.
+This repository includes a local Cloudflare Worker wrapper around the application handler, plus scripts for preparing static assets.
 
-## Chạy
+## Prerequisites
 
-```bash
-npm install
-npm run dev
-```
+- Node.js 20 or newer
+- npm
 
-Mở http://localhost:8787 → chọn 1 tài khoản demo để đăng nhập.
-
-Lần chạy đầu, D1 tự tạo 21 bảng `nv_*` và nạp dữ liệu mẫu.
-
-## Các lệnh
-
-| Lệnh | Việc |
-|---|---|
-| `npm run dev` | Sync assets rồi chạy Wrangler ở `localhost:8787` |
-| `npm run assets` | Dựng lại `public/` (chỉ cần khi thêm/xoá file trong `src/`, `styles/`) |
-| `npm run reset-db` | Xoá D1 local, lần chạy sau seed lại từ đầu |
-| `npm run clean` | Xoá `public/` và `.wrangler/` |
-
-Sửa file trong `src/` hoặc `styles/` thì chỉ cần **refresh trình duyệt** —
-`public/` trỏ symlink về thư mục gốc nên không phải chạy lại `npm run assets`.
-
-## Cấu trúc thêm vào (không đụng code app)
-
-| File | Vai trò |
-|---|---|
-| `package.json` | Scripts + `wrangler` (devDependency) |
-| `wrangler.toml` | Khai báo binding `DB` (D1) và `SHARED_KV` (KV) ở chế độ local |
-| `local/entry.js` | Vỏ bọc: Worker cần `export default { fetch }`, còn `server.js` chỉ export `handle(request, env)` |
-| `local/sync-assets.mjs` | Gom `index.html` + `src/` + `styles/` vào `public/` cho Wrangler phục vụ |
-| `.dev.vars.example` | Mẫu khai báo API key |
-| `.vscode/` | Task chạy dev server, cấu hình debug Chrome |
-
-`server.js` và toàn bộ `server/`, `src/`, `styles/` **giữ nguyên** như trên GitHub,
-nên bản local chạy đúng như bản deploy trên Nexrall.
-
-## API key cho AI (tuỳ chọn)
+## Setup
 
 ```bash
+npm ci
 cp .dev.vars.example .dev.vars
 ```
 
-Điền `GEMINI_API_KEY` và/hoặc `ANTHROPIC_API_KEY` rồi chạy lại `npm run dev`.
-Không có key thì app vẫn chạy đầy đủ bằng AI mẫu offline.
+Edit `.dev.vars` and set a unique local demo password of at least 12 characters:
 
-## APP_MODE — demo vs production
-
-`APP_MODE` quyết định CSDL lần chạy đầu (khi `nv_users` rỗng) được nạp dữ liệu **demo** đầy đủ
-hay chỉ khởi tạo **đúng 1 tài khoản admin** cho production. Không khai báo → mặc định
-`production` (an toàn: quên cấu hình thì không tự sinh dữ liệu giả).
-
-Cách đặt ở local — 2 lựa chọn tương đương:
-
-1. Sửa `APP_MODE=` trong `.dev.vars` (bền, giữ nguyên cho các lần `npm run dev` sau).
-2. Đặt biến môi trường ngay trên lệnh chạy — `npm run assets` (chạy trước `wrangler dev` trong
-   `npm run dev`) sẽ tự đồng bộ các biến `APP_MODE` / `BOOTSTRAP_ADMIN_EMAIL` /
-   `BOOTSTRAP_ADMIN_PASSWORD` có mặt trong shell vào `.dev.vars` — vì bản thân `wrangler dev`
-   chỉ đọc được biến từ file `.dev.vars`, không tự nhận biến đặt trước lệnh:
-
-```bash
-# Chạy như production thật, tự khởi tạo 1 tài khoản admin từ secret
-npm run reset-db
-APP_MODE=production BOOTSTRAP_ADMIN_EMAIL=admin@vidu.vn BOOTSTRAP_ADMIN_PASSWORD='MatKhauManh123!' npm run dev
-
-# Quay lại demo đầy đủ dữ liệu mẫu
-npm run reset-db
-APP_MODE=demo npm run dev
+```dotenv
+APP_MODE=demo
+DEMO_ACCOUNT_PASSWORD=replace-with-a-unique-local-demo-password
 ```
 
-Lưu ý: cách 2 GHI ĐÈ vào `.dev.vars` (chỉ đè đúng các khoá được truyền, giữ nguyên `GEMINI_API_KEY`…
-nếu có) — lần `npm run dev` kế tiếp không truyền biến sẽ giữ nguyên giá trị đã ghi lần trước, không
-tự quay về mặc định. Muốn chắc chắn về `production`, xoá dòng `APP_MODE` khỏi `.dev.vars` hoặc đặt
-lại `APP_MODE=production` tường minh.
+Keep `.dev.vars` private. It is ignored by Git. Do not use a production password or a password shared with a real employee account.
 
-## Deploy thật (Nexrall)
+Start the local Worker:
 
-Nexrall không đọc `.dev.vars` — khai báo qua mục **Secrets** của app:
+```bash
+npm run dev
+```
 
-| Bản deploy | Secrets cần đặt |
+Open <http://localhost:8787>.
+
+## Environment modes
+
+`APP_MODE=demo` explicitly enables synthetic demo data. `DEMO_ACCOUNT_PASSWORD` is required when the app provisions demo accounts. Demo data is kept in the demo workspace.
+
+Any mode other than the exact value `demo`, including a missing value, is treated as `production`. Production bootstrap creates one administrator only when `nv_users` is empty and both `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD` are configured. Use secrets, not committed files, for deployed environments. Remove bootstrap secrets after the first administrator has changed the initial password.
+
+For local production-mode smoke tests, use a disposable local D1 database and unique test credentials. Never point a local destructive command at a remote/production database.
+
+## Commands
+
+| Command | Purpose |
 |---|---|
-| Demo (giới thiệu/dùng thử) | `APP_MODE=demo` |
-| Production (dữ liệu KPI/hoa hồng thật) | `APP_MODE=production`, `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_PASSWORD` (chỉ có tác dụng ở lần chạy đầu khi `nv_users` rỗng — sau khi tài khoản admin đã được tạo, xoá 2 secret này khỏi Nexrall để mật khẩu khởi tạo không còn lưu lại nơi nào ngoài trí nhớ người vận hành) |
+| `npm run dev` | Prepare assets and start Wrangler on `localhost:8787`. |
+| `npm run assets` | Prepare/sync static assets. |
+| `npm run build` | Copy application and PWA assets into `public/`. |
+| `npm run check` | Run JavaScript syntax checks. |
+| `npm test` | Run Node.js regression tests. |
+| `npm run reset-db` | Delete the local Wrangler D1 state so the next run initializes a fresh local database. |
+| `npm run clean` | Remove generated `public/` and `.wrangler/` directories. |
 
-Sau khi admin đầu tiên đăng nhập lần đầu, hệ thống buộc đổi mật khẩu ngay (không cho dùng tiếp
-mật khẩu khởi tạo) rồi mới cấp tài khoản khác qua mục Quản trị → Người dùng.
+`reset-db` and `clean` are destructive to local generated state. Do not run them against any remote database.
 
-## VS Code
+## Cloudflare bindings
 
-```bash
-code /Users/phamhoanganh/nexrall-netviet-sales-os
-```
+The committed `wrangler.toml` contains generic placeholder identifiers for D1 and KV. Wrangler local development uses local state under `.wrangler/`. Before deploying to any Cloudflare account, create resources in that account and replace the placeholder D1/KV identifiers and R2 bucket name with the resources you own. Do not commit personal or company-specific Wrangler configuration.
 
-- `Cmd+Shift+B` → chạy dev server
-- Tab **Run and Debug** → *Mở app trong Chrome (localhost:8787)* — tự chạy server rồi mở trình duyệt kèm debugger
+The application expects these bindings:
 
-## Lưu ý
+- `DB`: Cloudflare D1 database
+- `SHARED_KV`: Cloudflare KV namespace
+- `DOCS`: Cloudflare R2 bucket
 
-Local dùng D1 mô phỏng trong `.wrangler/state`, không cần tài khoản Cloudflare
-và không đụng tới dữ liệu thật trên Nexrall.
+The scheduled Worker trigger invokes the application's cron route. Set a unique `CRON_SECRET` in the environment for deployed environments.
+
+## Optional integrations
+
+- Gemini and Claude provider paths require their respective API keys.
+- Web Push requires a VAPID key pair and browser permission.
+- Tender scanning and PBX call-log workflows are mock/sample paths unless a live provider is separately integrated.
+
+## Repository layout
+
+- `src/`: browser SPA, views, state, API client, localization and PWA integration.
+- `server/`: Worker API routes and backend libraries.
+- `local/`: Worker entry point and asset preparation scripts.
+- `static/`: manifest, service worker and icons.
+- `styles/`: application styles.
+- `tests/`: Node.js regression tests.
+
+## Troubleshooting
+
+If a migration fails, the Worker now fails closed and reports the migration version. Inspect the error and the local D1 schema before retrying. Do not manually advance `nv_meta.schema_version` to bypass a failed migration.

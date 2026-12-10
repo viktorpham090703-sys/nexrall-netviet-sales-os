@@ -11,6 +11,7 @@ import { gatewayRoutes, apiKeyRoutes } from './server/routes/gateway.js';
 import { resolveActor } from './server/lib/auth.js';
 import { enforcePermissions } from './server/lib/perm.js';
 import { systemRoutes } from './server/routes/system.js';
+import { passwordRotationAllows } from './server/lib/password-rotation.js';
 
 const ROUTERS = [coreRoutes, crmRoutes, dealRoutes, workRoutes, miscRoutes, documentRoutes, planRoutes, systemRoutes, apiKeyRoutes];
 export const SCHEMA_NS = 'nv_'; // bảng của app dùng tiền tố nv_ (tách khỏi schema cũ)
@@ -31,6 +32,11 @@ export async function handle(request, env) {
   await migrate(env);
   const url = new URL(request.url);
   const ctx = { request, env, url, me: await resolveActor(request, env) };
+  // Enforce mandatory password rotation on the server, not only through the SPA redirect.
+  // Allow bootstrap (session restoration), logout, password change and one-time setup links.
+  if (ctx.me?.must_change_password && !passwordRotationAllows(request.method, url.pathname)) {
+    return json({ error: 'Bạn phải đổi mật khẩu trước khi tiếp tục.', code: 'PASSWORD_CHANGE_REQUIRED' }, 403);
+  }
   try {
     // Cổng API chạy TRƯỚC: /api/v1/* xác thực bằng khoá API chứ không bằng phiên đăng nhập, nên
     // không được để các router thường nhìn thấy request đó với me=null rồi trả 401 sai lý do.

@@ -3,6 +3,7 @@ import { hashPassword } from './auth.js';
 import { PROB, defaultCommissionRate } from '../routes/deals.js';
 
 let _migrated = false;
+let _migrationPromise = null;
 
 const MIGRATIONS = [
   `CREATE TABLE IF NOT EXISTS nv_users (id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT, role TEXT NOT NULL, title TEXT, phone TEXT, active INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL)`,
@@ -189,12 +190,12 @@ const MIGRATIONS = [
   // 44: tài khoản HCNS chính thức mới (THUYDT) — theo yêu cầu trực tiếp của người vận hành, có
   // email riêng (khác 6 tài khoản migration 31/33 vốn không có email, đăng nhập bằng mã nhân
   // viên). can_manage_accounts phải set rõ =0 (cột có DEFAULT 1 ở migration 32) — HCNS không được
-  // quản lý tài khoản nhân sự khác. Mật khẩu gán riêng ở assignThuydtPassword() bên dưới vì cần
+  // quản lý tài khoản nhân sự khác.
   // hash (không làm được bằng SQL thuần trong mảng MIGRATIONS này).
   `INSERT INTO nv_users (id,name,email,role,active,created_at,is_demo,can_manage_accounts) VALUES ('THUYDT','THUYDT','hr@netviet.com','hr',1,CAST(strftime('%s','now') AS INTEGER),0,0) ON CONFLICT(id) DO UPDATE SET role='hr', email='hr@netviet.com', can_manage_accounts=0`,
   // 45: sửa lỗi lẫn lộn demo/thật phát hiện sau khi lên production — người vận hành xác nhận lại
   // danh sách tài khoản THẬT chỉ còn đúng 6 mã: HAUNV, HUONGNT, THUYDT, DUCNH, PHUONGVH, HUONGLT
-  // (xem OFFICIAL_ACCOUNT_IDS đã sửa bên dưới, bỏ DUCHT). Hai tài khoản sau bị xác nhận là DEMO
+  // (danh sách tài khoản nhân sự được xác nhận ở migration bảo mật cuối danh sách; DUCHT bị loại). Hai tài khoản sau bị xác nhận là DEMO
   // (dùng để trình diễn nghiệp vụ, không phải nhân sự/Admin điều hành thật) nhưng trước đó lại nằm
   // is_demo=0 chung workspace với 6 tài khoản thật ở trên, gây lẫn dữ liệu demo vào danh sách quản
   // trị thật:
@@ -210,7 +211,7 @@ const MIGRATIONS = [
   // 46: người vận hành xác nhận thêm 4 tài khoản NỮA cũng là demo (TPKD tpkd@netviet.vn, 3 Sales
   // trình diễn tuan.le/anh.pham/nam.vo@netviet.vn) — vẫn is_demo=0 chung workspace với 6 tài khoản
   // thật, y hệt tình huống migration 45 vừa sửa. Việc UPDATE thực tế đặt ở
-  // reclassifyConfirmedDemoAccounts() (định nghĩa cạnh assignThuydtPassword() bên dưới) thay vì viết
+  // reclassifyConfirmedDemoAccounts() thay vì viết
   // thẳng SQL ở đây — hàm đó tự chạy lại và tự sửa mỗi lần migrate(), không phụ thuộc cơ chế theo
   // dõi schema_version theo INDEX của mảng này (từng khiến 1 dòng UPDATE âm thầm không có hiệu lực
   // ở lần đầu mà không ai biết cho tới khi kiểm tra lại danh sách người dùng, xem migration 45).
@@ -376,6 +377,14 @@ const MIGRATIONS = [
   `ALTER TABLE nv_training_progress ADD COLUMN best_score INTEGER`,
   `ALTER TABLE nv_training_progress ADD COLUMN last_score INTEGER`,
   `ALTER TABLE nv_training_progress ADD COLUMN watched_at INTEGER`,
+
+  // Security remediation: force credential rotation for the previously provisioned staff accounts.
+  // Never assign or overwrite a password here; users must use their current credential or an admin-issued
+  // one-time setup link. Revoke sessions and stale setup links so old access cannot bypass rotation.
+  `UPDATE nv_users SET must_change_password=1 WHERE is_demo=0 AND id IN ('HAUNV','HUONGNT','DUCNH','PHUONGVH','HUONGLT','THUYDT')`,
+  `DELETE FROM nv_sessions WHERE user_id IN (SELECT id FROM nv_users WHERE is_demo=0 AND id IN ('HAUNV','HUONGNT','DUCNH','PHUONGVH','HUONGLT','THUYDT'))`,
+  `DELETE FROM nv_password_setup_tokens WHERE used_at IS NULL AND user_id IN (SELECT id FROM nv_users WHERE is_demo=0 AND id IN ('HAUNV','HUONGNT','DUCNH','PHUONGVH','HUONGLT','THUYDT'))`,
+  `UPDATE nv_api_keys SET active=0,revoked_at=CAST(strftime('%s','now') AS INTEGER) WHERE active=1 AND acts_as IN (SELECT id FROM nv_users WHERE is_demo=0 AND id IN ('HAUNV','HUONGNT','DUCNH','PHUONGVH','HUONGLT','THUYDT'))`,
 ];
 
 /** Chế độ vận hành: 'demo' phải khai báo rõ ràng, mọi giá trị khác (kể cả thiếu) → 'production'
@@ -384,96 +393,82 @@ export function appMode(env) {
   return env?.APP_MODE === 'demo' ? 'demo' : 'production';
 }
 
-/** Mật khẩu demo dùng chung — chỉ có ý nghĩa ở chế độ demo, không tồn tại trong mã nguồn phía client. */
-export const DEMO_PASSWORD = 'Netviet@123';
-
-// 5 tài khoản nhân sự chính thức (không tính THUYDT — có mật khẩu khởi tạo riêng ở
-// assignThuydtPassword() vì dùng email đăng nhập khác 5 tài khoản này). Từng có 6 mã gồm cả DUCHT ở
-// migration 31/33, nhưng migration 45 xác nhận lại DUCHT là tài khoản demo nên đã bỏ khỏi đây —
-// DUCHT không còn được gán/đổi theo mật khẩu khởi tạo dùng chung ở dưới.
-const OFFICIAL_ACCOUNT_IDS = ['HAUNV', 'HUONGNT', 'DUCNH', 'PHUONGVH', 'HUONGLT'];
-/** Mật khẩu khởi tạo dùng CHUNG cho 6 tài khoản nhân sự chính thức trên — theo yêu cầu trực tiếp
- * của người vận hành hệ thống (không phải lựa chọn mặc định của app). Trùng giá trị với
- * DEMO_PASSWORD là chủ ý của người vận hành, không phải nhầm lẫn. */
-const OFFICIAL_ACCOUNT_INITIAL_PASSWORD = 'Netviet@123';
-
-/** Mật khẩu khởi tạo riêng cho tài khoản HCNS mới THUYDT (email hr@netviet.com) — theo yêu cầu
- * trực tiếp của người vận hành để demo & test vị trí HCNS, khác mật khẩu tạm dùng chung ở trên. */
-const THUYDT_INITIAL_PASSWORD = 'Netviet@2026';
+/** Demo accounts require a per-environment password; never ship a shared credential in source. */
+function demoAccountPassword(env) {
+  const password = String(env?.DEMO_ACCOUNT_PASSWORD || '');
+  if (password.length < 12) {
+    throw new Error('APP_MODE=demo requires DEMO_ACCOUNT_PASSWORD with at least 12 characters.');
+  }
+  return password;
+}
 
 export async function migrate(env) {
   if (_migrated) return;
-  _migrated = true;
-  // PRAGMA user_version bị chặn trên runtime này → lưu phiên bản schema trong bảng nv_meta.
-  try { await env.DB.exec(`CREATE TABLE IF NOT EXISTS nv_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)`); } catch (e) { /* đã có */ }
-  let cur = 0;
+  if (_migrationPromise) return _migrationPromise;
+
+  _migrationPromise = runMigrations(env);
   try {
-    cur = Number(await env.DB.prepare('SELECT v FROM nv_meta WHERE k=?').bind('schema_version').first('v')) || 0;
-  } catch (e) { cur = 0; }
+    await _migrationPromise;
+    _migrated = true;
+  } finally {
+    // Nếu migration thất bại, bỏ promise để request tiếp theo có thể thử lại.
+    _migrationPromise = null;
+  }
+}
+
+async function runMigrations(env) {
+  // Tạo bảng metadata trước; IF NOT EXISTS giúp thao tác này an toàn khi chạy lặp.
+  await env.DB.exec('CREATE TABLE IF NOT EXISTS nv_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)');
+  const rawVersion = await env.DB.prepare('SELECT v FROM nv_meta WHERE k=?').bind('schema_version').first('v');
+  const cur = rawVersion == null ? 0 : Number(rawVersion);
+  if (!Number.isInteger(cur) || cur < 0 || cur > MIGRATIONS.length) {
+    throw new Error(`[migration] schema_version không hợp lệ: ${String(rawVersion)}`);
+  }
+
+  // Mỗi migration và cập nhật version nằm trong cùng một D1 batch (transaction).
+  // Nếu SQL lỗi, version không tăng; không tiếp tục sang migration sau.
   for (let i = cur; i < MIGRATIONS.length; i++) {
-    try { await env.DB.exec(MIGRATIONS[i]); } catch (e) { console.error('migration ' + i, e.message); }
-  }
-  if (MIGRATIONS.length > cur) {
+    const nextVersion = i + 1;
     try {
-      await env.DB.prepare('INSERT INTO nv_meta (k,v) VALUES (?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v')
-        .bind('schema_version', String(MIGRATIONS.length)).run();
-    } catch (e) { console.error('meta', e.message); }
+      await env.DB.batch([
+        env.DB.prepare(MIGRATIONS[i]),
+        env.DB.prepare(
+          'INSERT INTO nv_meta (k,v) VALUES (?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v'
+        ).bind('schema_version', String(nextVersion)),
+      ]);
+    } catch (error) {
+      // Một Worker isolate khác có thể đã hoàn tất cùng migration sau khi isolate này đọc version.
+      // Chỉ coi là race hợp lệ nếu metadata xác nhận version đã được commit bởi isolate kia.
+      const latest = Number(await env.DB.prepare('SELECT v FROM nv_meta WHERE k=?').bind('schema_version').first('v')) || 0;
+      if (latest >= nextVersion) continue;
+      console.error(`[migration] Dừng tại migration ${nextVersion}/${MIGRATIONS.length}:`, error?.message || error);
+      throw new Error(`Database migration ${nextVersion} failed; schema version was not advanced.`, { cause: error });
+    }
   }
-  // Gán mật khẩu khởi tạo cho 6 tài khoản nhân sự chính thức — chạy ở CẢ 2 chế độ (các tài khoản
-  // này là is_demo=0, độc lập với demo/production), TRƯỚC nhánh seed/bootstrap bên dưới.
-  await assignOfficialAccountInitialPasswords(env);
-  await assignThuydtPassword(env);
+
+  // Kiểm tra các bảng/cột nền tảng để phát hiện DB từng bị đánh dấu version sai bởi bản cũ.
+  // Không tự đoán hoặc tự sửa schema production nếu metadata và cấu trúc thực tế lệch nhau.
+  const checks = [
+    'SELECT id,password_hash,is_demo,must_change_password,can_manage_accounts FROM nv_users LIMIT 0',
+    'SELECT token,user_id,expires_at FROM nv_sessions LIMIT 0',
+    'SELECT rl_key,count,window_start,updated_at FROM nv_login_attempts LIMIT 0',
+    'SELECT token_hash,user_id,purpose,expires_at,used_at FROM nv_password_setup_tokens LIMIT 0',
+    'SELECT id,acts_as,active,revoked_at FROM nv_api_keys LIMIT 0',
+    'SELECT id,user_id,endpoint,p256dh,auth FROM nv_push_subscriptions LIMIT 0',
+    'SELECT k,v FROM nv_meta LIMIT 0',
+  ];
+  for (const sql of checks) await env.DB.prepare(sql).all();
+
   await reclassifyConfirmedDemoAccounts(env);
-  // Migration LUÔN chạy ở cả 2 chế độ (production cần đủ bảng); chỉ việc NẠP DỮ LIỆU là tách theo môi trường —
-  // demo nạp đầy đủ dữ liệu mẫu, production chỉ khởi tạo đúng 1 tài khoản admin từ secret, không có gì khác.
   if (appMode(env) === 'demo') {
-    // CSDL demo đã seed từ trước (seed() dưới đây tự thoát sớm nếu vậy) vẫn cần được BỔ SUNG 2 tài
-    // khoản demo mới (Giám đốc, HCNS) khi nâng cấp lên pipeline 2 vòng duyệt — không thể chờ seed()
-    // vì seed() không chạy lại một khi đã có 'u_admin'.
     await ensureRoleExpansionDemoAccounts(env);
     await seed(env);
-    // Bổ sung tập dữ liệu CRM đủ lớn để demo bộ lọc, phân quyền sale phụ trách và luồng nguồn
-    // khách từ Partner. Hàm này có id cố định nên cả CSDL demo cũ lẫn CSDL mới đều chỉ nhận
-    // đúng một lần, không tạo bản ghi trùng mỗi khi Worker khởi động.
     await ensureExpandedDemoCrmData(env);
   } else {
-    // Production, vận hành Beta (2026-08-28): KHÔNG xoá dữ liệu demo — gộp vào 6 tài khoản chính
-    // thức để Beta có dữ liệu thật để test (xem mergeDemoAccountsIntoOfficial()), rồi đặt lại mật
-    // khẩu chung Netviet@123 cho cả 6 tài khoản (xem resetOfficialPasswordsForBeta()).
     await moveExpandedDemoCrmDataToOfficialWorkspace(env);
     await mergeDemoAccountsIntoOfficial(env);
-    await resetOfficialPasswordsForBeta(env);
     await bootstrapProductionAdmin(env);
   }
-}
-
-/** Gán OFFICIAL_ACCOUNT_INITIAL_PASSWORD cho 6 tài khoản nhân sự chính thức — CHỈ cho tài khoản
- * nào đang chưa có mật khẩu (password_hash NULL/rỗng). Không bao giờ ghi đè mật khẩu đã có sẵn
- * (kể cả trên CSDL production, nơi các tài khoản này có thể đã được cấp mật khẩu riêng từ trước) —
- * tự tính lại từ CSDL mỗi lần nên an toàn khi chạy lặp lại (idempotent). Buộc đổi mật khẩu ở lần
- * đăng nhập đầu (must_change_password=1) vì đây là mật khẩu DÙNG CHUNG, không nên giữ lâu dài. */
-async function assignOfficialAccountInitialPasswords(env) {
-  const placeholders = OFFICIAL_ACCOUNT_IDS.map(() => '?').join(',');
-  const { results } = await env.DB.prepare(
-    `SELECT id FROM nv_users WHERE id IN (${placeholders}) AND (password_hash IS NULL OR password_hash = '')`)
-    .bind(...OFFICIAL_ACCOUNT_IDS).all();
-  if (!results || !results.length) return;
-  const hash = await hashPassword(OFFICIAL_ACCOUNT_INITIAL_PASSWORD);
-  for (const row of results) {
-    await env.DB.prepare('UPDATE nv_users SET password_hash=?, must_change_password=1 WHERE id=?').bind(hash, row.id).run();
-  }
-  console.log('[migrate] Đã gán mật khẩu khởi tạo dùng chung cho ' + results.length + ' tài khoản nhân sự chính thức: ' + results.map(r => r.id).join(', '));
-}
-
-/** Gán THUYDT_INITIAL_PASSWORD riêng cho tài khoản HCNS mới THUYDT — cùng nguyên tắc idempotent
- * với assignOfficialAccountInitialPasswords() ở trên (chỉ gán khi chưa có mật khẩu, không ghi đè),
- * nhưng tách hàm riêng vì mật khẩu khác 6 tài khoản kia. */
-async function assignThuydtPassword(env) {
-  const row = await env.DB.prepare("SELECT id FROM nv_users WHERE id='THUYDT' AND (password_hash IS NULL OR password_hash = '')").first();
-  if (!row) return;
-  const hash = await hashPassword(THUYDT_INITIAL_PASSWORD);
-  await env.DB.prepare('UPDATE nv_users SET password_hash=?, must_change_password=1 WHERE id=?').bind(hash, 'THUYDT').run();
-  console.log('[migrate] Đã gán mật khẩu khởi tạo cho tài khoản HCNS mới: THUYDT.');
 }
 
 // Các tài khoản người vận hành xác nhận là DEMO (xem migration 45/46) — trình diễn nghiệp vụ, không
@@ -586,25 +581,6 @@ async function mergeDemoAccountsIntoOfficial(env) {
   }
 }
 
-/** Đặt lại mật khẩu CHUNG Netviet@123 cho ĐỦ 6 tài khoản chính thức (kể cả THUYDT, vốn trước đó
- * có mật khẩu khởi tạo riêng Netviet@2026 ở assignThuydtPassword() phía trên) — quyết định trực
- * tiếp của người vận hành (2026-08-28) để đơn giản hoá đăng nhập trong giai đoạn vận hành Beta.
- * Ghi đè mật khẩu HIỆN CÓ (khác assignOfficialAccountInitialPasswords()/assignThuydtPassword() ở
- * trên vốn chỉ gán khi CHƯA có mật khẩu) nên phải gate bằng cờ 1 LẦN trong nv_meta — nếu không sẽ
- * vô tình ghi đè mật khẩu nhân sự tự đổi ở mọi lần migrate() sau (mỗi lần Worker khởi động lại). */
-async function resetOfficialPasswordsForBeta(env) {
-  const FLAG = 'beta_shared_password_reset_v1';
-  const done = await env.DB.prepare('SELECT v FROM nv_meta WHERE k=?').bind(FLAG).first('v');
-  if (done) return;
-  const hash = await hashPassword(OFFICIAL_ACCOUNT_INITIAL_PASSWORD);
-  const ids = [...OFFICIAL_ACCOUNT_IDS, 'THUYDT'];
-  for (const id of ids) {
-    await env.DB.prepare('UPDATE nv_users SET password_hash=?, must_change_password=1 WHERE id=?').bind(hash, id).run();
-  }
-  await env.DB.prepare('INSERT INTO nv_meta (k,v) VALUES (?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind(FLAG, '1').run();
-  console.log('[migrate] Đã đặt lại mật khẩu chung ' + OFFICIAL_ACCOUNT_INITIAL_PASSWORD + ' cho 6 tài khoản chính thức (vận hành Beta): ' + ids.join(', '));
-}
-
 /** Bổ sung tài khoản demo mới (HCNS) cho CSDL demo đã seed từ trước — seed() ở dưới tự thoát sớm
  * khi đã có 'u_admin' nên không tự thêm được tài khoản này khi nâng cấp lên pipeline duyệt 2 vòng.
  * Idempotent: dò đúng id 'u_hr', có rồi thì không làm gì. Chỉ chạy ở chế độ demo.
@@ -613,7 +589,7 @@ async function resetOfficialPasswordsForBeta(env) {
 async function ensureRoleExpansionDemoAccounts(env) {
   const exists = await env.DB.prepare("SELECT id FROM nv_users WHERE id='u_hr'").first();
   if (exists) return;
-  const demoHash = await hashPassword(DEMO_PASSWORD);
+  const demoHash = await hashPassword(demoAccountPassword(env));
   const t = now();
   await env.DB.prepare('INSERT INTO nv_users (id,name,email,role,title,phone,active,created_at,password_hash,is_demo) VALUES (?,?,?,?,?,?,1,?,?,1)')
     .bind('u_hr', 'Ngô Thị Sự', 'demo-hr@example.com', 'hr', 'Chuyên viên Hành chính Nhân sự', '0901000007', t, demoHash).run();
@@ -780,7 +756,7 @@ async function seed(env) {
   // OR IGNORE: trên CSDL demo HOÀN TOÀN MỚI, ensureRoleExpansionDemoAccounts() chạy TRƯỚC seed()
   // và đã tạo sẵn 'u_hr'; seed() vẫn chạy (nó chỉ thoát sớm khi đã có 'u_admin') nên hàng u_hr ở
   // đây đụng UNIQUE trên nv_users.email, làm VỠ CẢ BATCH và không có tí dữ liệu mẫu nào được nạp.
-  const demoHash = await hashPassword(DEMO_PASSWORD);
+  const demoHash = await hashPassword(demoAccountPassword(env));
   users.forEach(u => P('INSERT OR IGNORE INTO nv_users (id,name,email,role,title,phone,active,created_at,password_hash,is_demo) VALUES (?,?,?,?,?,?,1,?,?,1)', ...u, T - 200 * DAY, demoHash));
   const SALES = ['u_s1', 'u_s2', 'u_s3'];
 

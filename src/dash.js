@@ -1,7 +1,7 @@
 /* Trang chủ cá nhân & Bảng điều hành đội dạng biểu đồ, tính từ dữ liệu THẬT của máy chủ
  * (/api/kpi, /api/team, /api/deals, /api/activities). */
 import { STAGES, TERMINAL_STAGES, stageName } from './const.js';
-import { personName } from './i18n.js';
+import { personName, t as tr, tf } from './i18n.js';
 import { chartCard, legend, bullets, hbars, columns, cumLine, shortMoney, num, SERIES, STATUS } from './charts.js';
 
 const DAY = 86400;
@@ -50,7 +50,7 @@ function openByStage(deals) {
   return STAGES.filter(s => !TERMINAL_STAGES.includes(s.k)).map(s => {
     const arr = (deals || []).filter(d => d.status === 'open' && d.stage === s.k);
     return { label: stageName(s.k), value: arr.reduce((a, d) => a + (Number(d.value) || 0), 0), n: arr.length };
-  }).filter(r => r.n).map(r => ({ ...r, right: `${shortMoney(r.value)} · ${r.n}`, tip: `${r.label}: ${r.n} cơ hội · ${shortMoney(r.value)}` }));
+  }).filter(r => r.n).map(r => ({ ...r, right: `${shortMoney(r.value)} · ${r.n}`, tip: `${r.label}: ${r.n} ${tr('cơ hội')} · ${shortMoney(r.value)}` }));
 }
 
 /* ---------- Trang chủ cá nhân ---------- */
@@ -63,7 +63,7 @@ export function personalCharts({ metrics: m, deals, acts }) {
     { label: 'Giá trị phễu kỳ vọng', value: m.pipeline, target: m.target_pipeline, fmt: shortMoney },
   ], { pace: M.pace }) : '';
   return `<div class="cv-row">
-      ${chartCard(`KPI tháng ${M.month} · tỉ lệ hoàn thành tới ngày ${M.today}/${M.days}`, 'Đã đạt tới hôm nay so với KPI được giao', kpi)}
+      ${chartCard(tf(() => `KPI tháng ${M.month} · tỉ lệ hoàn thành tới ngày ${M.today}/${M.days}`, () => `KPI for month ${M.month} · completion as of day ${M.today}/${M.days}`), 'Đã đạt tới hôm nay so với KPI được giao', kpi)}
       ${chartCard('Doanh thu ký mới lũy kế trong tháng', 'Đường xanh: thực tế · đường xám: tiến độ cần đạt',
         cumLine(cumRevenue(deals), m ? m.target_revenue : 0, { fmt: shortMoney }),
         legend([['Thực tế', SERIES[0], 'line'], ['Tiến độ cần đạt', '#9CA3AF', 'line']]))}
@@ -88,17 +88,17 @@ export function teamCharts({ team, deals, acts }) {
   const grade = (v) => v >= 80 ? 'ok' : v >= 60 ? 'warn' : 'bad';
   const kpiScore = hbars(sales.slice().sort((a, b) => b.kpi.total - a.kpi.total).map(x => ({
     label: personName(x.name), value: x.kpi.total, color: STATUS[grade(x.kpi.total)],
-    right: `${Math.round(x.kpi.total)} điểm · ${x.kpi.grade}`, tip: `${personName(x.name)}: ${x.kpi.total} điểm — xếp loại ${x.kpi.grade}`,
+    right: `${Math.round(x.kpi.total)} ${tr('điểm')} · ${tr(x.kpi.grade)}`, tip: tf(() => `${personName(x.name)}: ${x.kpi.total} điểm — xếp loại ${x.kpi.grade}`, () => `${personName(x.name)}: ${x.kpi.total} points - grade ${tr(x.kpi.grade)}`),
   })), { max: 100, marks: [60, 80] });
   const funnel = hbars((team.funnel || []).filter(f => f.count).map(f => ({
-    label: stageName(f.stage), value: f.value, right: `${shortMoney(f.value)} · ${f.count}`, tip: `${stageName(f.stage)}: ${f.count} cơ hội · ${shortMoney(f.value)}`,
+    label: stageName(f.stage), value: f.value, right: `${shortMoney(f.value)} · ${f.count}`, tip: `${stageName(f.stage)}: ${f.count} ${tr('cơ hội')} · ${shortMoney(f.value)}`,
   })), { fmt: shortMoney });
   const ALERT_TYPES = { sla: 'Cơ hội quá hạn chăm sóc', approval: 'Chờ duyệt', assignment: 'Chưa nhận việc', report: 'Báo cáo trễ', contact: 'Thiếu liên hệ mới' };
   const byType = {};
   (team.alerts || []).forEach(a => { const k = ALERT_TYPES[a.type] || 'Khác'; byType[k] = (byType[k] || 0) + 1; });
-  const alertBars = hbars(Object.entries(byType).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ label: k, value: v, color: STATUS.bad, right: `${v} cảnh báo` })));
+  const alertBars = hbars(Object.entries(byType).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ label: k, value: v, color: STATUS.bad, right: tf(() => `${v} cảnh báo`, () => `${v} alert${v === 1 ? '' : 's'}`) })));
   return `<div class="cv-row">
-      ${chartCard(`KPI đội tháng ${M.month} · tỉ lệ hoàn thành tới ngày ${M.today}/${M.days}`, 'Tổng của các nhân viên kinh doanh so với KPI được giao', kpiTeam)}
+      ${chartCard(tf(() => `KPI đội tháng ${M.month} · tỉ lệ hoàn thành tới ngày ${M.today}/${M.days}`, () => `Team KPI for month ${M.month} · completion as of day ${M.today}/${M.days}`), 'Tổng của các nhân viên kinh doanh so với KPI được giao', kpiTeam)}
       ${chartCard('Doanh thu đội lũy kế trong tháng', 'Đường xanh: thực tế · đường xám: tiến độ cần đạt',
         cumLine(cumRevenue(deals), sum('target_revenue'), { fmt: shortMoney }),
         legend([['Thực tế', SERIES[0], 'line'], ['Tiến độ cần đạt', '#9CA3AF', 'line']]))}
@@ -120,6 +120,6 @@ export function hrCharts(d) {
     { label: 'Báo giá chờ duyệt', value: (d.pendingQuotes || []).length, color: SERIES[1] },
     { label: 'Hợp đồng chờ duyệt', value: (d.pendingContracts || []).length, color: SERIES[0] },
     { label: 'Hồ sơ thầu chờ duyệt', value: (d.pendingTenders || []).length, color: SERIES[2] },
-  ].map(r => ({ ...r, right: `${r.value} hồ sơ` }));
+  ].map(r => ({ ...r, right: tf(() => `${r.value} hồ sơ`, () => `${r.value} file${r.value === 1 ? '' : 's'}`) }));
   return `<div class="cv-row one">${chartCard('Hồ sơ đang chờ duyệt', 'Theo loại hồ sơ', hbars(rows, { fmt: num }))}</div>`;
 }
